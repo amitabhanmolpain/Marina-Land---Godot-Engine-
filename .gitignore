@@ -1,0 +1,23 @@
+# Godot 4+ local cache & export staging
+.godot/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+.import/
+
+# Duplicate raw Thrixel staging directory (already synced to assets/models/thrixel/)
+thrixel_assets/
+
+# Python / environment caches & secrets
+__pycache__/
+*.pyc
+.env
+*.key
+*.pem
+
+# Exported game builds
+builds/
+*.exe
+*.pck
+*.zip
