@@ -33,7 +33,7 @@ var main_scene: Node3D = null
 
 var time_of_day: float = 9.5  # Permanent Bright Sunny California Morning (09:30 AM)
 var time_scale: float = 0.0   # Locked to crisp sunny morning
-var current_district: String = "OCEAN DRIVE — VICE COAST"
+var current_district: String = "OCEAN DRIVE — MARINA LAND"
 var interactable_spots: Array[Dictionary] = []
 var selected_starter_car: String = "super"
 var start_in_race_mode: bool = false
@@ -440,7 +440,7 @@ func compute_district_name(pos: Vector3) -> String:
 		return "STARFISH BUNGALOWS"
 	elif pos.x > 46.0:
 		return "WASHINGTON BEACH"
-	return "OCEAN DRIVE — VICE COAST"
+	return "OCEAN DRIVE — MARINA LAND"
 
 func start_checkpoint_race() -> void:
 	if mission_active:

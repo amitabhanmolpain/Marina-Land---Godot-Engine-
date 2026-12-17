@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="Grand Theft Godot V"
-config/description="GTA 5-inspired 3D Open World Sandbox built in Godot 4"
+config/name="Marina Land"
+config/description="Vice City-inspired 3D Coastal Open World Sandbox built in Godot 4"
 run/main_scene="res://scenes/title_screen.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 

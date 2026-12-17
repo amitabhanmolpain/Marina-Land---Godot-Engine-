@@ -49,10 +49,10 @@ func _build_ui() -> void:
 	vb.add_theme_constant_override("separation", 14)
 	left_panel.add_child(vb)
 
-	var title := _make_label("GRAND THEFT\nGODOT V", 44, Color(0.98, 0.98, 0.98))
+	var title := _make_label("MARINA\nLAND", 46, Color(0.98, 0.98, 0.98))
 	vb.add_child(title)
 
-	var sub := _make_label("LOS SANTOS EDITION  •  POWERED BY NANO BANANA", 13, Color(0.35, 0.88, 0.42))
+	var sub := _make_label("VICE COAST EDITION  •  BUILT IN GODOT 4.8", 13, Color(0.35, 0.88, 0.42))
 	vb.add_child(sub)
 
 	var sep := HSeparator.new()
@@ -119,13 +119,13 @@ func _build_ui() -> void:
 
 	cards.add_child(_make_asset_card(
 		"res://assets/textures/hero_character.jpg",
-		"FRANKLIN / STREET PROTAGONIST",
-		"Loaded with Combat Pistol, Carbine Rifle & Pump Shotgun"
+		"OCEAN DRIVE PROTAGONIST",
+		"Custom 3D character with motion-captured stride & 360° camera"
 	))
 	cards.add_child(_make_asset_card(
 		"res://assets/textures/supercar_concept.jpg",
-		"PEGASSI INFERNUS (SUPER)",
-		"Top Speed: 108 MPH  •  Parked outside Downtown Plaza"
+		"FERRARI 458 ITALIA (SUPER)",
+		"Top Speed: 108 MPH  •  Parked outside Ocean View Plaza"
 	))
 
 	# Starter car selector

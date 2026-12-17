@@ -126,7 +126,7 @@ func _ready() -> void:
 	if GameManager.start_in_race_mode:
 		GameManager.start_checkpoint_race()
 	else:
-		GameManager.push_notification("WELCOME TO VICE COAST", "WASD Move | F Drive | E Talk to Citizens | M Beach Race", Color(1.0, 0.56, 0.80))
+		GameManager.push_notification("WELCOME TO MARINA LAND", "WASD Move | F Drive | E Talk to Citizens | M Beach Race", Color(1.0, 0.56, 0.80))
 
 func _spawn_vehicle(vtype: String, pos: Vector3, yaw: float, col: Color, ai_mode: bool) -> CharacterBody3D:
 	var v := CharacterBody3D.new()
