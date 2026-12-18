@@ -42,10 +42,10 @@ func _ready() -> void:
 		starter_type = "super"
 	var parked_fleet := [
 		[starter_type, Vector3(4.2, 0.02, 14.0), 0.0, Color(0.86, 0.08, 0.08)],
-		["taxi", Vector3(-4.2, 0.02, 34.0), PI, Color(0.95, 0.76, 0.12)],
-		["sedan", Vector3(4.2, 0.02, 40.0), 0.0, Color(0.28, 0.42, 0.58)],
-		["suv", Vector3(-14.0, 0.02, 4.2), PI * 0.5, Color(0.14, 0.16, 0.20)],
-		["ambulance", Vector3(4.2, 0.02, -16.0), 0.0, Color.WHITE],
+		["mustang", Vector3(-4.2, 0.02, 34.0), PI, Color(0.10, 0.34, 0.82)],
+		["race", Vector3(4.2, 0.02, 40.0), 0.0, Color(0.20, 0.78, 0.28)],
+		["porsche", Vector3(-14.0, 0.02, 4.2), PI * 0.5, Color(0.12, 0.68, 0.86)],
+		["super", Vector3(4.2, 0.02, -16.0), 0.0, Color(0.96, 0.78, 0.10)],
 	]
 	for item in parked_fleet:
 		_spawn_vehicle(item[0], item[1], item[2], item[3], false)
@@ -64,13 +64,14 @@ func _ready() -> void:
 		Vector3(52.0, 0.02, 0.0),
 		Vector3(0.0, 0.02, 0.0),
 	]
+	# Real supercars & GT muscle cars only (Ferrari 458, Lamborghini Aventador, Porsche 911 GT3 RS, Ford Mustang GT)
 	var npc_cars := [
-		["sedan", 0, Color(0.76, 0.78, 0.82)],
-		["taxi", 2, Color(0.95, 0.76, 0.12)],
-		["suv", 4, Color(0.12, 0.34, 0.28)],
-		["van", 6, Color(0.94, 0.95, 0.97)],
-		["porsche", 8, Color(0.92, 0.94, 0.96)],
-		["race", 9, Color(0.95, 0.68, 0.12)],
+		["super", 0, Color(0.86, 0.08, 0.08)],
+		["mustang", 2, Color(0.12, 0.14, 0.18)],
+		["race", 4, Color(0.96, 0.58, 0.08)],
+		["porsche", 6, Color(0.92, 0.94, 0.96)],
+		["mustang", 8, Color(0.78, 0.08, 0.12)],
+		["race", 9, Color(0.95, 0.82, 0.12)],
 	]
 	for nc in npc_cars:
 		var start_idx: int = nc[1]

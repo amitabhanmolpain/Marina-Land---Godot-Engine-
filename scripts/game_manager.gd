@@ -48,7 +48,8 @@ func load_texture_runtime(res_path: String) -> Texture2D:
 	var img := Image.load_from_file(abs_path)
 	if img == null:
 		return null
-	img.generate_mipmaps()
+	if not res_path.to_lower().ends_with(".hdr"):
+		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_tex_cache[res_path] = tex
 	return tex

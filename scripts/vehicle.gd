@@ -50,12 +50,16 @@ var npc_cruise_speed: float = 11.5
 var npc_waypoints: Array[Vector3] = []
 var npc_wp_idx: int = 0
 var _road_bounce_t: float = 0.0
+var _wheel_rig: Array[Dictionary] = []
+var _wheel_spin: float = 0.0
+var _vis_steer: float = 0.0
 var _prev_speed: float = 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
 	_build_collision()
 	_build_visuals()
+	_setup_wheel_rig()
 	_build_camera_rig()
 	engine_audio = AudioStreamPlayer.new()
 	engine_audio.stream = GameManager.get_engine_loop_stream()
@@ -97,6 +101,12 @@ func _pose_seated_driver(drv: Node3D) -> void:
 			skel.set_bone_pose_rotation(idx, rest_rot * Quaternion.from_euler(poses[bname]))
 
 func configure(vtype: String, col: Color = Color.TRANSPARENT, ai_mode: bool = false) -> void:
+	# Strictly use only our 4 photorealistic high-detail PBR sports/muscle cars!
+	match vtype:
+		"sedan", "suv", "police":
+			vtype = "porsche"
+		"taxi", "van", "muscle", "ambulance":
+			vtype = "mustang"
 	vehicle_type = vtype
 	is_ai_traffic = ai_mode
 	was_ai_driven = ai_mode
@@ -123,12 +133,13 @@ func configure(vtype: String, col: Color = Color.TRANSPARENT, ai_mode: bool = fa
 			accel_rate = 27.0
 			turn_speed = 2.8
 			primary_color = col if col.a > 0.1 else Color(0.92, 0.94, 0.96)
-		"muscle":
-			display_name = "PORSCHE 911 GT3 RS"
-			vehicle_class = "SPORTS"
-			max_speed = 46.0
-			accel_rate = 27.0
-			turn_speed = 2.8
+		"muscle", "mustang":
+			vehicle_type = "mustang"
+			display_name = "FORD MUSTANG GT"
+			vehicle_class = "MUSCLE"
+			max_speed = 45.0
+			accel_rate = 26.0
+			turn_speed = 2.5
 			primary_color = col if col.a > 0.1 else Color(0.10, 0.34, 0.78)
 		"sedan":
 			display_name = "DECLASSE PREMIER"
@@ -204,17 +215,27 @@ func _build_visuals() -> void:
 		"race":
 			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/lamborghini.glb", 4.75, "max_xz", true)
 			if glb_car != null:
-				# lamborghini.glb nose is along -X; +PI*0.5 aligns nose to Godot -Z forward & matches collision box 100%!
-				glb_car.rotation.y = PI * 0.5
+				# lamborghini.glb headlights sit at -X; -PI*0.5 turns the nose to Godot's -Z forward.
+				glb_car.rotation.y = -PI * 0.5
 				chassis_root.add_child(glb_car)
 				_upgrade_lamborghini_materials(glb_car, primary_color)
 				_collect_glb_wheels(glb_car)
 				return
-		"muscle":
+		"porsche":
 			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/porsche_godot.glb", 4.55, "max_xz", true)
 			if glb_car != null:
 				glb_car.rotation.y = PI
 				chassis_root.add_child(glb_car)
+				_upgrade_everyday_car_materials(glb_car, primary_color)
+				_collect_glb_wheels(glb_car)
+				return
+		"mustang":
+			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/car_concept_godot.glb", 4.65, "max_xz", true)
+			if glb_car != null:
+				glb_car.rotation.y = PI
+				chassis_root.add_child(glb_car)
+				_straighten_showroom_wheels(glb_car)
+				_upgrade_everyday_car_materials(glb_car, primary_color)
 				_collect_glb_wheels(glb_car)
 				return
 		"sedan":
@@ -311,6 +332,7 @@ func _build_visuals() -> void:
 			if glb_car != null:
 				glb_car.rotation.y = PI
 				chassis_root.add_child(glb_car)
+				_upgrade_everyday_car_materials(glb_car, primary_color)
 				_collect_glb_wheels(glb_car)
 				return
 
@@ -630,6 +652,14 @@ func _build_realistic_ambulance() -> void:
 		if idx < 2:
 			glb_front_wheels.append(w_pivot)
 
+func _straighten_showroom_wheels(node: Node) -> void:
+	if node is Node3D:
+		var nlow := node.name.to_lower()
+		if nlow == "wheelfrontl" or nlow == "wheelfrontr" or nlow == "wheelrearl" or nlow == "wheelrearr":
+			(node as Node3D).rotation = Vector3.ZERO
+	for c in node.get_children():
+		_straighten_showroom_wheels(c)
+
 func _collect_glb_wheels(node: Node) -> void:
 	if node is Node3D:
 		var nlow := node.name.to_lower()
@@ -638,14 +668,58 @@ func _collect_glb_wheels(node: Node) -> void:
 			or nlow == "wheel_node_fl" or nlow == "wheel_node_fr" or nlow == "wheel_node_rl" or nlow == "wheel_node_rr"
 			or nlow == "wheelfrontl" or nlow == "wheelfrontr" or nlow == "wheelrearl" or nlow == "wheelrearr"
 			or nlow == "wheel0" or nlow == "wheel1" or nlow == "wheel2" or nlow == "wheel3"
+			or nlow == "wheel_r"
 			or nlow.begins_with("obj_wheelhub_")
 		)
 		if is_wheel:
 			glb_wheels.append(node)
-			if nlow.contains("fl") or nlow.contains("fr") or nlow == "wheel0" or nlow == "wheel1":
-				glb_front_wheels.append(node)
+			return
 	for c in node.get_children():
 		_collect_glb_wheels(c)
+
+# Builds a per-wheel rig: spin axis (car's side axis) and steer axis (car's up axis)
+# expressed in each wheel's parent space, so every model rolls and steers correctly.
+func _setup_wheel_rig() -> void:
+	_wheel_rig.clear()
+	if chassis_root == null or not chassis_root.is_inside_tree():
+		return
+	var chassis_inv := chassis_root.global_transform.affine_inverse()
+	for w in glb_wheels:
+		if not is_instance_valid(w) or w.get_parent() == null:
+			continue
+		var parent_3d := w.get_parent() as Node3D
+		if parent_3d == null:
+			continue
+		var rel_basis: Basis = (chassis_inv * parent_3d.global_transform).basis
+		var inv_rel: Basis = rel_basis.inverse()
+		var axle: Vector3 = (inv_rel * Vector3.RIGHT).normalized()
+		var up_axis: Vector3 = (inv_rel * Vector3.UP).normalized()
+		var local_pos: Vector3 = chassis_inv * w.global_position
+		_wheel_rig.append({
+			"node": w,
+			"base": w.transform.basis,
+			"axle": axle,
+			"up": up_axis,
+			"front": local_pos.z < -0.2,
+		})
+
+func _update_wheel_rig(delta: float, steer_input: float) -> void:
+	if _wheel_rig.is_empty():
+		return
+	# Wheels roll exactly with ground speed (radius ~0.34 m) and only while moving.
+	if absf(current_speed) > 0.35:
+		_wheel_spin = fposmod(_wheel_spin - (current_speed / 0.34) * delta, TAU)
+	_vis_steer = lerpf(_vis_steer, steer_input * 0.42, 10.0 * delta)
+	for rig in _wheel_rig:
+		var w: Node3D = rig["node"]
+		if not is_instance_valid(w):
+			continue
+		var base: Basis = rig["base"]
+		var spin_b := Basis(rig["axle"], _wheel_spin)
+		if rig["front"]:
+			w.transform.basis = Basis(rig["up"], _vis_steer) * spin_b * base
+		else:
+			w.transform.basis = spin_b * base
 
 func _upgrade_everyday_car_materials(node: Node, paint_col: Color) -> void:
 	if node is MeshInstance3D and node.mesh != null:
@@ -881,12 +955,8 @@ func _physics_process(delta: float) -> void:
 		if absf(current_speed) > 0.35:
 			w.get_child(0).rotate_x(-current_speed * delta * 2.4)
 
-	# Spin real 3D GLB wheels ONLY when the car is actually moving (keep all 4 wheels 100% upright — never tilt sideways!)
-	if absf(current_speed) > 0.35:
-		var wheel_spin := -current_speed * delta * 3.2
-		for gw in glb_wheels:
-			if is_instance_valid(gw):
-				gw.rotate_x(wheel_spin)
+	# Real 3D GLB wheels: roll with ground speed, front wheels steer (all stay upright).
+	_update_wheel_rig(delta, steer)
 
 	# Dynamic V8 engine audio pitch & volume
 	if is_player_driven and engine_audio:

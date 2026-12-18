@@ -30,47 +30,56 @@ func _setup_environment() -> void:
 	world_env = root.get_node_or_null("WorldEnvironment")
 	if sun_light:
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 220.0
+		sun_light.directional_shadow_max_distance = 240.0
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		sun_light.shadow_bias = 0.03
-		sun_light.rotation_degrees = Vector3(-38.0, 32.0, 0.0)
-		sun_light.light_energy = 2.05
-		sun_light.light_color = Color(1.0, 0.94, 0.86)
+		sun_light.shadow_bias = 0.025
+		sun_light.rotation_degrees = Vector3(-42.0, 34.0, 0.0)
+		sun_light.light_energy = 1.28
+		sun_light.light_color = Color(1.0, 0.96, 0.90)
 	if world_env:
 		var env := Environment.new()
 		var sky := Sky.new()
-		sky_mat = ProceduralSkyMaterial.new()
-		# Iconic Vice City tropical morning sky: azure zenith -> pastel coral-peach coastal horizon!
-		sky_mat.sky_top_color = Color(0.14, 0.52, 0.90)
-		sky_mat.sky_horizon_color = Color(0.98, 0.80, 0.78)
-		sky_mat.sky_curve = 0.16
-		sky_mat.ground_bottom_color = Color(0.16, 0.24, 0.30)
-		sky_mat.ground_horizon_color = Color(0.86, 0.78, 0.76)
-		sky_mat.sun_angle_max = 22.0
-		sky.sky_material = sky_mat
+		var hdri_tex := GameManager.load_texture_runtime("res://assets/textures/puresky_2k.hdr")
+		if hdri_tex != null:
+			var pano := PanoramaSkyMaterial.new()
+			pano.panorama = hdri_tex
+			pano.energy_multiplier = 0.88
+			sky.sky_material = pano
+		else:
+			sky_mat = ProceduralSkyMaterial.new()
+			sky_mat.sky_top_color = Color(0.10, 0.42, 0.84)
+			sky_mat.sky_horizon_color = Color(0.66, 0.82, 0.94)
+			sky_mat.sky_curve = 0.14
+			sky_mat.ground_bottom_color = Color(0.08, 0.22, 0.34)
+			sky_mat.ground_horizon_color = Color(0.58, 0.76, 0.88)
+			sky.sky_material = sky_mat
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.72
+		env.ambient_light_energy = 0.46
+		env.ambient_light_sky_contribution = 0.88
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.06
+		env.tonemap_exposure = 0.94
 		env.ssr_enabled = true
 		env.ssr_max_steps = 40
 		env.ssao_enabled = true
-		env.ssao_radius = 1.5
-		env.ssao_intensity = 1.6
+		env.ssao_radius = 1.6
+		env.ssao_intensity = 2.0
+		env.ssil_enabled = true
+		env.ssil_radius = 3.5
+		env.ssil_intensity = 0.65
 		env.glow_enabled = true
-		env.glow_intensity = 0.38
-		env.glow_bloom = 0.06
-		env.glow_hdr_threshold = 1.05
+		env.glow_intensity = 0.24
+		env.glow_bloom = 0.04
+		env.glow_hdr_threshold = 1.25
 		env.adjustment_enabled = true
-		env.adjustment_contrast = 1.10
-		env.adjustment_saturation = 1.18
+		env.adjustment_contrast = 1.08
+		env.adjustment_saturation = 1.12
 		env.fog_enabled = true
-		env.fog_light_color = Color(0.94, 0.82, 0.82)
-		env.fog_density = 0.00035
-		env.fog_aerial_perspective = 0.5
+		env.fog_light_color = Color(0.66, 0.82, 0.94)
+		env.fog_density = 0.00028
+		env.fog_aerial_perspective = 0.65
 		world_env.environment = env
 
 func _process(delta: float) -> void:
@@ -107,7 +116,7 @@ func _build_vice_city() -> void:
 		asphalt_mat.albedo_texture = asphalt_tex
 		asphalt_mat.uv1_triplanar = true
 		asphalt_mat.uv1_scale = Vector3(0.24, 0.24, 0.24)
-		asphalt_mat.albedo_color = Color(0.54, 0.55, 0.58)
+		asphalt_mat.albedo_color = Color(0.36, 0.37, 0.40)
 	else:
 		asphalt_mat.albedo_color = Color(0.14, 0.145, 0.16)
 	if asphalt_nrm:
@@ -261,20 +270,27 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	sw_mesh.mesh = sw_box
 	sw_mesh.position = Vector3(center.x, 0.11, center.z)
 	var sw_mat := StandardMaterial3D.new()
-	var sw_tex := GameManager.load_texture_runtime("res://assets/textures/sidewalk_concrete.jpg")
-	var sw_nrm := GameManager.load_normal_runtime("res://assets/textures/sidewalk_concrete.jpg", 2.0)
+	var sw_tex := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_diff.jpg")
+	if sw_tex == null:
+		sw_tex = GameManager.load_texture_runtime("res://assets/textures/sidewalk_concrete.jpg")
+	var sw_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_nor.jpg")
+	if sw_nrm == null:
+		sw_nrm = GameManager.load_normal_runtime("res://assets/textures/sidewalk_concrete.jpg", 2.0)
+	var sw_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_rough.jpg")
 	if sw_tex:
 		sw_mat.albedo_texture = sw_tex
 		sw_mat.uv1_triplanar = true
-		sw_mat.uv1_scale = Vector3(0.20, 0.20, 0.20)
-		sw_mat.albedo_color = Color(0.94, 0.90, 0.86)
+		sw_mat.uv1_scale = Vector3(0.26, 0.26, 0.26)
+		sw_mat.albedo_color = Color(0.76, 0.75, 0.73)
 	else:
-		sw_mat.albedo_color = Color(0.76, 0.74, 0.70)
+		sw_mat.albedo_color = Color(0.68, 0.67, 0.65)
 	if sw_nrm:
 		sw_mat.normal_enabled = true
 		sw_mat.normal_texture = sw_nrm
-		sw_mat.normal_scale = 0.75
-	sw_mat.roughness = 0.76
+		sw_mat.normal_scale = 0.95
+	if sw_rgh:
+		sw_mat.roughness_texture = sw_rgh
+	sw_mat.roughness = 0.84
 	sw_mesh.material_override = sw_mat
 	sidewalk.add_child(sw_mesh)
 
@@ -323,7 +339,21 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 			_build_art_deco_hotel(center, "OCEAN VIEW", Color(0.94, 0.95, 0.84), Color(0.92, 0.54, 0.34), Color(0.16, 0.74, 0.68), 18.0, false)
 		return
 
-	# Populate remaining blocks with stylish 1-to-2 story Vice City Tropical Bungalows & Villas (NO tall skyscrapers!)
+	# North-East Urban Architectural Apartment Block (real CC0 1K Photogrammetry Urban Facades + Shade Trees!)
+	if gx == 1 and gz == -1:
+		_build_urban_apartment_block(center)
+		return
+
+	# Populate remaining blocks with stylish 1-to-2 story Tropical Bungalows, Lush Courtyard Trees & Hedges!
+	var shade_tree := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 7.2, "y", true)
+	if shade_tree != null:
+		shade_tree.position = Vector3(center.x, 0.22, center.z)
+		add_child(shade_tree)
+	for hpos in [Vector2(-15.5, 0.0), Vector2(15.5, 0.0), Vector2(0.0, -15.5), Vector2(0.0, 15.5)]:
+		var planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.6, "max_xz", true)
+		if planter != null:
+			planter.position = Vector3(center.x + hpos.x, 0.22, center.z + hpos.y)
+			add_child(planter)
 	var bungalow_offsets := [
 		Vector2(-8.8, -8.8),
 		Vector2(8.8, -8.8),
@@ -513,23 +543,45 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	var wall_t := 0.55
 
 	var wall_mat := StandardMaterial3D.new()
-	var stucco_tex := GameManager.load_texture_runtime("res://assets/textures/stucco_facade.jpg")
-	var stucco_nrm := GameManager.load_normal_runtime("res://assets/textures/stucco_facade.jpg", 1.8)
+	var stucco_tex := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_diff.jpg")
+	if stucco_tex == null:
+		stucco_tex = GameManager.load_texture_runtime("res://assets/textures/stucco_facade.jpg")
+	var stucco_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_nor.jpg")
+	if stucco_nrm == null:
+		stucco_nrm = GameManager.load_normal_runtime("res://assets/textures/stucco_facade.jpg", 1.8)
+	var stucco_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_rough.jpg")
 	if stucco_tex:
 		wall_mat.albedo_texture = stucco_tex
 		wall_mat.uv1_triplanar = true
-		wall_mat.uv1_scale = Vector3(0.08, 0.08, 0.08)
+		wall_mat.uv1_scale = Vector3(0.18, 0.18, 0.18)
 	if stucco_nrm:
 		wall_mat.normal_enabled = true
 		wall_mat.normal_texture = stucco_nrm
-		wall_mat.normal_scale = 0.65
-	wall_mat.albedo_color = wall_col
-	wall_mat.roughness = 0.55
+		wall_mat.normal_scale = 0.90
+	if stucco_rgh:
+		wall_mat.roughness_texture = stucco_rgh
+	wall_mat.albedo_color = wall_col.darkened(0.08)
+	wall_mat.roughness = 0.72
 
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.92, 0.88, 0.82)
-	floor_mat.roughness = 0.25
-	floor_mat.metallic = 0.1
+	var tile_tex := GameManager.load_texture_runtime("res://assets/textures/ph_interior_tile_diff.jpg")
+	var tile_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_interior_tile_nor.jpg")
+	var tile_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_interior_tile_rough.jpg")
+	if tile_tex:
+		floor_mat.albedo_texture = tile_tex
+		floor_mat.uv1_triplanar = true
+		floor_mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
+		floor_mat.albedo_color = Color(0.90, 0.88, 0.84)
+	else:
+		floor_mat.albedo_color = Color(0.92, 0.88, 0.82)
+	if tile_nrm:
+		floor_mat.normal_enabled = true
+		floor_mat.normal_texture = tile_nrm
+		floor_mat.normal_scale = 0.65
+	if tile_rgh:
+		floor_mat.roughness_texture = tile_rgh
+	floor_mat.roughness = 0.32
+	floor_mat.metallic = 0.08
 
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.albedo_color = Color(0.96, 0.96, 0.97)
@@ -580,7 +632,55 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	add_wall.call(Vector3(side_w, h, wall_t), Vector3(w * 0.5 - side_w * 0.5, h * 0.5, d * 0.5), wall_mat)
 	add_wall.call(Vector3(5.2, 2.0, wall_t), Vector3(0.0, h - 1.0, d * 0.5), wall_mat) # Header above doorway
 
-	# Glowing Vice City Neon Roofline + Big Exterior Sign above open entrance
+	# Glowing Art Deco Roofline, Stepped Crown, Exterior Glass Windows, Entrance Canopy Awning & Planters!
+	var ext_glass_mat := StandardMaterial3D.new()
+	ext_glass_mat.albedo_color = Color(0.08, 0.18, 0.28)
+	ext_glass_mat.metallic = 0.90
+	ext_glass_mat.roughness = 0.06
+
+	var crown_b := MeshInstance3D.new()
+	var crbm := BoxMesh.new()
+	crbm.size = Vector3(9.6, 1.8, 3.2)
+	crown_b.mesh = crbm
+	crown_b.position = Vector3(0.0, h + 1.2, d * 0.5 - 1.4)
+	crown_b.material_override = wall_mat
+	b_root.add_child(crown_b)
+
+	var canopy := MeshInstance3D.new()
+	var cpbm := BoxMesh.new()
+	cpbm.size = Vector3(6.4, 0.24, 2.2)
+	canopy.mesh = cpbm
+	canopy.position = Vector3(0.0, 4.15, d * 0.5 + 1.05)
+	var canopy_mat := StandardMaterial3D.new()
+	canopy_mat.albedo_color = neon_col.darkened(0.28)
+	canopy_mat.roughness = 0.45
+	canopy.material_override = canopy_mat
+	b_root.add_child(canopy)
+
+	for wx in [-5.8, 5.8]:
+		for wy in [1.9, 4.3]:
+			var fwin := MeshInstance3D.new()
+			var fwbm := BoxMesh.new()
+			fwbm.size = Vector3(3.4, 1.65, 0.16)
+			fwin.mesh = fwbm
+			fwin.position = Vector3(wx, wy, d * 0.5 + 0.24)
+			fwin.material_override = ext_glass_mat
+			b_root.add_child(fwin)
+		var ent_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.5, "max_xz", true)
+		if ent_planter != null:
+			ent_planter.position = Vector3(wx * 0.62, 0.0, d * 0.5 + 1.1)
+			b_root.add_child(ent_planter)
+
+	for wz in [-4.5, 0.0, 4.5]:
+		for sx in [-1.0, 1.0]:
+			var swin := MeshInstance3D.new()
+			var swbm := BoxMesh.new()
+			swbm.size = Vector3(0.16, 1.8, 2.8)
+			swin.mesh = swbm
+			swin.position = Vector3(sx * (w * 0.5 + 0.24), 3.2, wz)
+			swin.material_override = ext_glass_mat
+			b_root.add_child(swin)
+
 	var neon_bar := MeshInstance3D.new()
 	var nbm := BoxMesh.new()
 	nbm.size = Vector3(w + 0.5, 0.22, d + 0.5)
@@ -594,14 +694,30 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	ext_sign.font_size = 42
 	ext_sign.modulate = neon_col.lightened(0.35)
 	ext_sign.outline_size = 10
-	ext_sign.position = Vector3(0.0, h - 0.85, d * 0.5 + 0.45)
+	ext_sign.position = Vector3(0.0, h + 1.1, d * 0.5 + 0.45)
 	b_root.add_child(ext_sign)
 
-	# Interior Reception / Service Counter + Role-Specific Realistic Room Furniture!
+	# Interior Reception / Service Counter + Real Photogrammetry Cash Register, Laptop, Chandelier & Wall TV!
 	var counter_mat := StandardMaterial3D.new()
 	counter_mat.albedo_color = Color(0.24, 0.18, 0.14)
 	counter_mat.roughness = 0.35
 	add_wall.call(Vector3(5.6, 1.15, 1.2), Vector3(0.0, 0.58, -3.5), counter_mat)
+	var cash_reg := GameManager.load_glb_runtime("res://assets/models/godot_free/CashRegister_01.glb", 0.46, "max_xz", true)
+	if cash_reg != null:
+		cash_reg.position = Vector3(1.4, 1.16, -3.5)
+		b_root.add_child(cash_reg)
+	var laptop := GameManager.load_glb_runtime("res://assets/models/godot_free/classic_laptop.glb", 0.42, "max_xz", true)
+	if laptop != null:
+		laptop.position = Vector3(-1.2, 1.16, -3.5)
+		b_root.add_child(laptop)
+	var wall_tv := GameManager.load_glb_runtime("res://assets/models/godot_free/Television_01.glb", 1.25, "max_xz", true)
+	if wall_tv != null:
+		wall_tv.position = Vector3(0.0, 2.8, -d * 0.5 + 0.45)
+		b_root.add_child(wall_tv)
+	var chand := GameManager.load_glb_runtime("res://assets/models/godot_free/Chandelier_01.glb", 1.15, "y", true)
+	if chand != null:
+		chand.position = Vector3(0.0, h - 1.25, 0.0)
+		b_root.add_child(chand)
 
 	var wood_f := StandardMaterial3D.new()
 	wood_f.albedo_color = Color(0.45, 0.28, 0.16)
@@ -739,6 +855,35 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 		"label": prompt_label,
 	})
 
+func _build_urban_apartment_block(center: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var offsets := [
+		[Vector3(-8.5, 0.22, -7.5), 0.0],
+		[Vector3(8.5, 0.22, -7.5), 0.0],
+		[Vector3(-8.5, 0.22, 7.5), PI],
+		[Vector3(8.5, 0.22, 7.5), PI],
+	]
+	for item in offsets:
+		var off_v: Vector3 = item[0]
+		var yaw_v: float = item[1]
+		var fac := GameManager.load_glb_runtime("res://assets/models/godot_free/modular_urban_apartments_facade.glb", 15.5, "max_xz", true)
+		if fac != null:
+			fac.position = center + off_v
+			fac.rotation.y = yaw_v
+			body.add_child(fac)
+	var col := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(31.0, 14.0, 26.0)
+	col.shape = sh
+	col.position = Vector3(center.x, 7.2, center.z)
+	body.add_child(col)
+	add_child(body)
+	for sx in [-15.0, 15.0]:
+		var tree_u := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 6.5, "y", true)
+		if tree_u != null:
+			tree_u.position = Vector3(center.x + sx, 0.22, center.z)
+			add_child(tree_u)
+
 func _build_vice_bungalow(base_pos: Vector3) -> void:
 	var body := StaticBody3D.new()
 	var glb_b := GameManager.load_glb_runtime("res://assets/models/thrixel/bungalow_thrixel.glb", 13.5, "max_xz", true)
@@ -746,6 +891,14 @@ func _build_vice_bungalow(base_pos: Vector3) -> void:
 		glb_b.position = base_pos
 		glb_b.rotation.y = float(_rng.randi() % 4) * (PI * 0.5)
 		body.add_child(glb_b)
+		var bush := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", 1.85, "y", true)
+		if bush != null:
+			bush.position = base_pos + Vector3(5.6, 0.0, 5.2)
+			body.add_child(bush)
+		var fern := GameManager.load_glb_runtime("res://assets/models/godot_free/fern_02.glb", 0.95, "y", true)
+		if fern != null:
+			fern.position = base_pos + Vector3(-5.4, 0.0, 5.2)
+			body.add_child(fern)
 		var col_b := CollisionShape3D.new()
 		var sh_b := BoxShape3D.new()
 		sh_b.size = Vector3(12.5, 6.5, 12.5)
@@ -880,60 +1033,108 @@ func _build_vice_bungalow(base_pos: Vector3) -> void:
 func _build_plaza_park(center: Vector3) -> void:
 	var lawn := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(BLOCK_SIZE - 5.0, 0.14, BLOCK_SIZE - 5.0)
+	bm.size = Vector3(BLOCK_SIZE - 4.0, 0.14, BLOCK_SIZE - 4.0)
 	lawn.mesh = bm
-	lawn.position = Vector3(center.x, 0.26, center.z)
+	lawn.position = Vector3(center.x, 0.25, center.z)
 	var gmat := StandardMaterial3D.new()
-	var grass_tex := GameManager.load_texture_runtime("res://assets/textures/park_grass.jpg")
+	var grass_tex := GameManager.load_texture_runtime("res://assets/textures/ph_grass_diff.jpg")
+	if grass_tex == null:
+		grass_tex = GameManager.load_texture_runtime("res://assets/textures/park_grass.jpg")
+	var grass_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_grass_nor.jpg")
+	var grass_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_grass_rough.jpg")
 	if grass_tex:
 		gmat.albedo_texture = grass_tex
 		gmat.uv1_triplanar = true
-		gmat.uv1_scale = Vector3(0.16, 0.16, 0.16)
-		gmat.albedo_color = Color(0.86, 0.94, 0.84)
+		gmat.uv1_scale = Vector3(0.28, 0.28, 0.28)
+		gmat.albedo_color = Color(0.72, 0.80, 0.66)
 	else:
-		gmat.albedo_color = Color(0.24, 0.58, 0.26)
-	gmat.roughness = 0.86
+		gmat.albedo_color = Color(0.22, 0.50, 0.24)
+	if grass_nrm:
+		gmat.normal_enabled = true
+		gmat.normal_texture = grass_nrm
+		gmat.normal_scale = 0.85
+	if grass_rgh:
+		gmat.roughness_texture = grass_rgh
+	gmat.roughness = 0.90
 	lawn.material_override = gmat
 	add_child(lawn)
 
-	# Central Miami-style turquoise fountain
+	# Dark granite fountain basin crowned with real CC0 Photogrammetry Bronze Whale Marine Sculpture!
 	var ftn := StaticBody3D.new()
 	var fm := MeshInstance3D.new()
 	var fc := CylinderMesh.new()
-	fc.top_radius = 4.2
-	fc.bottom_radius = 4.6
-	fc.height = 1.0
+	fc.top_radius = 3.8
+	fc.bottom_radius = 4.1
+	fc.height = 0.62
 	fm.mesh = fc
-	fm.position = Vector3(center.x, 0.78, center.z)
+	fm.position = Vector3(center.x, 0.56, center.z)
 	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.95, 0.92, 0.88)
+	var st_tex := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_diff.jpg")
+	if st_tex:
+		fmat.albedo_texture = st_tex
+		fmat.uv1_triplanar = true
+		fmat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	fmat.albedo_color = Color(0.38, 0.40, 0.44)
+	fmat.roughness = 0.42
 	fm.material_override = fmat
 	ftn.add_child(fm)
 
+	var ped := MeshInstance3D.new()
+	var pcm := CylinderMesh.new()
+	pcm.top_radius = 1.05
+	pcm.bottom_radius = 1.25
+	pcm.height = 1.15
+	ped.mesh = pcm
+	ped.position = Vector3(center.x, 1.05, center.z)
+	ped.material_override = fmat
+	ftn.add_child(ped)
+
 	var water := MeshInstance3D.new()
 	var wm := CylinderMesh.new()
-	wm.top_radius = 3.7
-	wm.bottom_radius = 3.7
-	wm.height = 0.2
+	wm.top_radius = 3.45
+	wm.bottom_radius = 3.45
+	wm.height = 0.14
 	water.mesh = wm
-	water.position = Vector3(center.x, 1.24, center.z)
+	water.position = Vector3(center.x, 0.84, center.z)
 	var wmat := StandardMaterial3D.new()
-	wmat.albedo_color = Color(0.12, 0.78, 0.88)
-	wmat.roughness = 0.08
+	wmat.albedo_color = Color(0.06, 0.58, 0.68)
+	wmat.roughness = 0.05
 	wmat.metallic = 0.25
 	water.material_override = wmat
 	ftn.add_child(water)
 
+	var whale := GameManager.load_glb_runtime("res://assets/models/godot_free/bronze_whale_statue.glb", 3.4, "max_xz", true)
+	if whale != null:
+		whale.position = Vector3(center.x, 1.58, center.z)
+		whale.rotation.y = 0.55
+		ftn.add_child(whale)
+
 	var col := CollisionShape3D.new()
 	var sh := CylinderShape3D.new()
-	sh.radius = 4.6
-	sh.height = 1.1
+	sh.radius = 4.1
+	sh.height = 1.8
 	col.shape = sh
-	col.position = fm.position
+	col.position = Vector3(center.x, 0.9, center.z)
 	ftn.add_child(col)
 	add_child(ftn)
 
-	for toff in [Vector2(-11, -11), Vector2(11, -11), Vector2(-11, 11), Vector2(11, 11)]:
+	# 4 Park Benches + Flower Planters + Tropical Ferns + Island Shade Trees & Royal Palms!
+	_build_pavement_bench(Vector3(center.x, 0.30, center.z + 6.4), PI)
+	_build_pavement_bench(Vector3(center.x, 0.30, center.z - 6.4), 0.0)
+	_build_pavement_bench(Vector3(center.x + 6.4, 0.30, center.z), -PI * 0.5)
+	_build_pavement_bench(Vector3(center.x - 6.4, 0.30, center.z), PI * 0.5)
+
+	for poff in [Vector2(-7.8, -7.8), Vector2(7.8, -7.8), Vector2(-7.8, 7.8), Vector2(7.8, 7.8)]:
+		var itree := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 6.8, "y", true)
+		if itree != null:
+			itree.position = Vector3(center.x + poff.x, 0.28, center.z + poff.y)
+			add_child(itree)
+		var pbox := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.55, "max_xz", true)
+		if pbox != null:
+			pbox.position = Vector3(center.x + poff.x * 0.58, 0.28, center.z + poff.y * 0.58)
+			add_child(pbox)
+
+	for toff in [Vector2(-13, -13), Vector2(13, -13), Vector2(-13, 13), Vector2(13, 13)]:
 		_build_palm_tree(Vector3(center.x + toff.x, 0.28, center.z + toff.y))
 
 func _build_ocean_beach() -> void:
@@ -945,15 +1146,22 @@ func _build_ocean_beach() -> void:
 	park_lawn.mesh = plm
 	park_lawn.position = Vector3(26.0, 0.10, 122.0)
 	var gmat := StandardMaterial3D.new()
-	var grass_tex := GameManager.load_texture_runtime("res://assets/textures/park_grass.jpg")
+	var grass_tex := GameManager.load_texture_runtime("res://assets/textures/ph_grass_diff.jpg")
+	if grass_tex == null:
+		grass_tex = GameManager.load_texture_runtime("res://assets/textures/park_grass.jpg")
+	var grass_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_grass_nor.jpg")
 	if grass_tex:
 		gmat.albedo_texture = grass_tex
 		gmat.uv1_triplanar = true
-		gmat.uv1_scale = Vector3(0.14, 0.14, 0.14)
-		gmat.albedo_color = Color(0.84, 0.90, 0.72)
+		gmat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+		gmat.albedo_color = Color(0.72, 0.80, 0.64)
 	else:
 		gmat.albedo_color = Color(0.32, 0.52, 0.20)
-	gmat.roughness = 0.88
+	if grass_nrm:
+		gmat.normal_enabled = true
+		gmat.normal_texture = grass_nrm
+		gmat.normal_scale = 0.85
+	gmat.roughness = 0.90
 	park_lawn.material_override = gmat
 	park_body.add_child(park_lawn)
 	var pl_col := CollisionShape3D.new()
@@ -964,7 +1172,7 @@ func _build_ocean_beach() -> void:
 	park_body.add_child(pl_col)
 	add_child(park_body)
 
-	# 2. Sunlit Concrete Beachfront Promenade / Boardwalk with solid collision!
+	# 2. Sunlit Stone Beachfront Promenade / Boardwalk with solid collision!
 	var prom_body := StaticBody3D.new()
 	var prom := MeshInstance3D.new()
 	var prm := BoxMesh.new()
@@ -972,13 +1180,20 @@ func _build_ocean_beach() -> void:
 	prom.mesh = prm
 	prom.position = Vector3(26.0, 0.11, 138.0)
 	var pmat := StandardMaterial3D.new()
-	var sw_tex := GameManager.load_texture_runtime("res://assets/textures/sidewalk_concrete.jpg")
+	var sw_tex := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_diff.jpg")
+	if sw_tex == null:
+		sw_tex = GameManager.load_texture_runtime("res://assets/textures/sidewalk_concrete.jpg")
+	var sw_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_nor.jpg")
 	if sw_tex:
 		pmat.albedo_texture = sw_tex
 		pmat.uv1_triplanar = true
-		pmat.uv1_scale = Vector3(0.18, 0.18, 0.18)
-	pmat.albedo_color = Color(0.96, 0.92, 0.86)
-	pmat.roughness = 0.75
+		pmat.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	if sw_nrm:
+		pmat.normal_enabled = true
+		pmat.normal_texture = sw_nrm
+		pmat.normal_scale = 0.85
+	pmat.albedo_color = Color(0.80, 0.78, 0.74)
+	pmat.roughness = 0.82
 	prom.material_override = pmat
 	prom_body.add_child(prom)
 	var pr_col := CollisionShape3D.new()
@@ -1126,6 +1341,36 @@ void fragment() {
 	ocean.material_override = wmat
 	add_child(ocean)
 
+	# 4b. Full 360° Surrounding Marina Island Ocean Basin (eliminates empty grey horizon void in every direction!)
+	var surround_ocean := MeshInstance3D.new()
+	var som := PlaneMesh.new()
+	som.size = Vector2(2200.0, 2200.0)
+	som.subdivide_width = 48
+	som.subdivide_depth = 48
+	surround_ocean.mesh = som
+	surround_ocean.position = Vector3(26.0, -0.45, 45.0)
+	surround_ocean.material_override = wmat
+	add_child(surround_ocean)
+
+	# 4c. Real CC0 Photogrammetry Coastal Sea Cliffs & Rocky Headlands framing Marina Land!
+	for cliff_cfg in [
+		[Vector3(-148.0, -0.5, 205.0), 0.4, 46.0],
+		[Vector3(198.0, -0.5, 205.0), -0.5, 46.0],
+		[Vector3(-152.0, -0.5, -95.0), 1.1, 42.0],
+		[Vector3(204.0, -0.5, -95.0), -1.1, 42.0],
+	]:
+		var cliff := GameManager.load_glb_runtime("res://assets/models/godot_free/coastal_cliff_01.glb", cliff_cfg[2], "max_xz", true)
+		if cliff != null:
+			cliff.position = cliff_cfg[0]
+			cliff.rotation.y = cliff_cfg[1]
+			add_child(cliff)
+	for rx_pos in [-92.0, -58.0, 108.0, 144.0]:
+		var crock := GameManager.load_glb_runtime("res://assets/models/godot_free/coast_rocks_01.glb", 14.0, "max_xz", true)
+		if crock != null:
+			crock.position = Vector3(rx_pos, -0.25, 218.0)
+			crock.rotation.y = rx_pos * 0.1
+			add_child(crock)
+
 	# 5. Tall Vice City Royal Palm Trees lining the grassy park & boardwalk (like Images 1 & 2!)
 	for x in range(-60, 120, 16):
 		_build_palm_tree(Vector3(float(x), 0.22, 124.0 + _rng.randf_range(-4.0, 4.0)))
@@ -1210,12 +1455,16 @@ void fragment() {
 	wet_sand.material_override = wsmat
 	add_child(wet_sand)
 
-	# Classic Pastel Vice City Lifeguard Tower (Thrixel 3D GLB!)
+	# Classic Pastel Vice City Lifeguard Tower (Thrixel 3D GLB + CC0 Lifebuoy!)
 	var lg_pos := Vector3(26.0, 0.05, 178.0)
 	var glb_lg := GameManager.load_glb_runtime("res://assets/models/thrixel/lifeguard_thrixel.glb", 5.8, "y", true)
 	if glb_lg != null:
 		glb_lg.position = lg_pos
 		add_child(glb_lg)
+		var buoy := GameManager.load_glb_runtime("res://assets/models/godot_free/lifebuoy.glb", 0.78, "max_xz", true)
+		if buoy != null:
+			buoy.position = lg_pos + Vector3(1.55, 1.35, 1.45)
+			add_child(buoy)
 		return
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = Color(0.82, 0.78, 0.72)

@@ -72,15 +72,16 @@ func _build_visuals() -> void:
 	add_child(body_root)
 
 	# Mix 5 distinct realistic human 3D citizen models (Thrixel custom NPCs + ReadyPlayerMe humans + optional Hi3D NPC)!
+	# 7 distinct rigged human citizens playing real motion-captured Mixamo walk/run/idle/talk/work/dance clips!
 	var model_pool := [
-		["res://assets/models/thrixel/npc_tourist_fast.glb", false, true],
-		["res://assets/models/thrixel/npc_woman_thrixel.glb", true, true],
 		["res://assets/models/characters/avatar_1.glb", true, false],
+		["res://assets/models/characters/avatar_2.glb", false, false],
 		["res://assets/models/characters/avatar_3.glb", true, false],
+		["res://assets/models/characters/avatar_4.glb", false, false],
 		["res://assets/models/characters/avatar_5.glb", false, false],
+		["res://assets/models/characters/avatar_6.glb", true, false],
+		["res://assets/models/characters/citizen.glb", false, false],
 	]
-	if FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/models/hi3d/npc_hi3d.glb")):
-		model_pool.append(["res://assets/models/hi3d/npc_hi3d.glb", false, true])
 
 	var glb_ped: Node3D = null
 	var start_pick := randi() % model_pool.size()
