@@ -40,12 +40,13 @@ func _ready() -> void:
 	var starter_type := GameManager.selected_starter_car
 	if starter_type == "police":
 		starter_type = "super"
+	# Curbside parked supercars tucked neatly off the central avenue loop so NPC traffic flows freely!
 	var parked_fleet := [
-		[starter_type, Vector3(4.2, 0.02, 14.0), 0.0, Color(0.86, 0.08, 0.08)],
-		["porsche", Vector3(-4.2, 0.02, 34.0), PI, Color(0.12, 0.62, 0.88)],
-		["race", Vector3(4.2, 0.02, 40.0), 0.0, Color(0.20, 0.78, 0.28)],
-		["porsche", Vector3(-14.0, 0.02, 4.2), PI * 0.5, Color(0.94, 0.95, 0.97)],
-		["super", Vector3(4.2, 0.02, -16.0), 0.0, Color(0.96, 0.78, 0.10)],
+		[starter_type, Vector3(5.6, 0.02, 16.0), 0.0, Color(0.86, 0.08, 0.08)],
+		["porsche", Vector3(-5.6, 0.02, 32.0), PI, Color(0.12, 0.62, 0.88)],
+		["race", Vector3(26.0, 0.24, 42.0), PI * 0.5, Color(0.20, 0.78, 0.28)],
+		["porsche", Vector3(26.0, 0.24, -40.5), PI * 0.5, Color(0.94, 0.95, 0.97)],
+		["super", Vector3(5.6, 0.02, -24.0), 0.0, Color(0.96, 0.78, 0.10)],
 	]
 	for item in parked_fleet:
 		_spawn_vehicle(item[0], item[1], item[2], item[3], false)

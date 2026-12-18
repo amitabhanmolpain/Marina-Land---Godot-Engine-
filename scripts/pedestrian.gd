@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const GRAVITY := 22.0
+static var _next_style_idx: int = 0
 
 var is_police: bool = false
 var is_female: bool = false
@@ -72,28 +73,25 @@ func _build_visuals() -> void:
 	body_root = Node3D.new()
 	add_child(body_root)
 
-	# Clean, grounded rigged human citizens with natural motion-captured walk clips (removed ginger bearded A-pose avatars!)
+	# 4 verified rigged humanoid bases + unique per-NPC outfit/hair/skin/shoe/scale styling so NO TWO NPCs look alike!
 	var model_pool := [
-		["res://assets/models/characters/avatar_1.glb", true, false],
-		["res://assets/models/characters/avatar_3.glb", true, false],
-		["res://assets/models/characters/avatar_6.glb", true, false],
-		["res://assets/models/characters/citizen.glb", false, false],
+		["res://assets/models/characters/avatar_1.glb", true],
+		["res://assets/models/characters/avatar_3.glb", true],
+		["res://assets/models/characters/avatar_6.glb", true],
+		["res://assets/models/characters/citizen.glb", false],
 	]
-
-	var glb_ped: Node3D = null
-	var start_pick := randi() % model_pool.size()
-	for attempt in range(model_pool.size()):
-		var entry: Array = model_pool[(start_pick + attempt) % model_pool.size()]
-		var mpath: String = entry[0]
-		var use_auto_scale: bool = entry[2]
-		var t_size := randf_range(1.70, 1.82) if use_auto_scale else randf_range(0.95, 1.04)
-		glb_ped = GameManager.load_glb_runtime(mpath, t_size, "y", use_auto_scale)
-		if glb_ped != null:
-			is_female = bool(entry[1])
-			break
+	var style_idx := _next_style_idx
+	_next_style_idx += 1
+	var entry: Array = model_pool[style_idx % model_pool.size()]
+	var mpath: String = entry[0]
+	is_female = bool(entry[1])
+	var height_scale := 0.94 + float((style_idx * 7) % 13) * 0.011
+	var glb_ped: Node3D = GameManager.load_glb_runtime(mpath, height_scale, "y", false)
 	if glb_ped == null:
-		glb_ped = GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", randf_range(0.95, 1.04), "y", false)
+		glb_ped = GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", height_scale, "y", false)
 		is_female = false
+	if glb_ped != null:
+		_apply_unique_npc_style(glb_ped, style_idx)
 	_gait_phase = randf_range(0.0, TAU)
 
 	_stroll_speed = randf_range(1.05, 1.32)
@@ -202,54 +200,64 @@ func _build_visuals() -> void:
 		right_arm = Node3D.new()
 		return
 
-	var skin_colors := [Color(0.88, 0.72, 0.58), Color(0.76, 0.58, 0.44), Color(0.55, 0.38, 0.28)]
-	var skin_mat := _mat(skin_colors[randi() % skin_colors.size()])
-
-	var shirt_col: Color
-	var pants_col: Color
-	if is_police:
-		shirt_col = Color(0.10, 0.16, 0.32)
-		pants_col = Color(0.08, 0.10, 0.18)
-	else:
-		var shirts := [
-			Color(0.85, 0.24, 0.24),
-			Color(0.22, 0.65, 0.36),
-			Color(0.92, 0.78, 0.20),
-			Color(0.88, 0.48, 0.18),
-			Color(0.32, 0.52, 0.86),
-			Color(0.88, 0.88, 0.90),
-		]
-		shirt_col = shirts[randi() % shirts.size()]
-		pants_col = Color(0.20, 0.22, 0.28)
-
-	var shirt_mat := _mat(shirt_col)
-	var pants_mat := _mat(pants_col)
-
-	# Sculpted Torso & Head
-	_add_capsule(body_root, 0.18, 0.56, Vector3(0, 1.06, 0), Vector3(1.12, 1.0, 0.68), shirt_mat)
-	_add_sphere(body_root, 0.135, Vector3(0, 1.50, 0), Vector3(0.92, 1.06, 0.96), skin_mat)
-	if is_police:
-		# Police cap + gold badge
-		_add_sphere(body_root, 0.142, Vector3(0, 1.58, 0.0), Vector3(1.0, 0.55, 1.08), pants_mat)
-		_add_box(body_root, Vector3(0.08, 0.08, 0.04), Vector3(0.10, 1.18, -0.14), _mat(Color(0.95, 0.80, 0.22)))
-
-	# Sculpted Arms
-	_add_capsule(body_root, 0.06, 0.50, Vector3(-0.25, 1.04, 0), Vector3.ONE, shirt_mat)
-	right_arm = Node3D.new()
-	right_arm.position = Vector3(0.25, 1.28, 0)
-	body_root.add_child(right_arm)
-	_add_capsule(right_arm, 0.06, 0.50, Vector3(0, -0.24, 0), Vector3.ONE, shirt_mat)
-
-	# Sculpted Legs
 	left_leg = Node3D.new()
-	left_leg.position = Vector3(-0.105, 0.74, 0)
-	body_root.add_child(left_leg)
-	_add_capsule(left_leg, 0.078, 0.68, Vector3(0, -0.34, 0), Vector3.ONE, pants_mat)
-
 	right_leg = Node3D.new()
-	right_leg.position = Vector3(0.105, 0.74, 0)
-	body_root.add_child(right_leg)
-	_add_capsule(right_leg, 0.078, 0.68, Vector3(0, -0.34, 0), Vector3.ONE, pants_mat)
+	right_arm = Node3D.new()
+
+func _apply_unique_npc_style(root: Node3D, idx: int) -> void:
+	# Deterministic unique visual palette per spawned NPC so zero duplicates ever appear on screen!
+	var top_palette := [
+		Color(0.96, 0.34, 0.44), Color(0.18, 0.72, 0.78), Color(0.98, 0.78, 0.22),
+		Color(0.46, 0.36, 0.88), Color(0.24, 0.68, 0.40), Color(0.96, 0.50, 0.20),
+		Color(0.16, 0.32, 0.68), Color(0.86, 0.86, 0.90), Color(0.76, 0.16, 0.38),
+		Color(0.32, 0.58, 0.26), Color(0.14, 0.16, 0.22), Color(0.94, 0.62, 0.76),
+		Color(0.58, 0.40, 0.24), Color(0.20, 0.52, 0.76), Color(0.92, 0.22, 0.18),
+	]
+	var bottom_palette := [
+		Color(0.16, 0.20, 0.30), Color(0.88, 0.85, 0.78), Color(0.12, 0.12, 0.15),
+		Color(0.36, 0.28, 0.20), Color(0.22, 0.42, 0.58), Color(0.62, 0.58, 0.50),
+		Color(0.28, 0.18, 0.26), Color(0.18, 0.30, 0.24),
+	]
+	var shoe_palette := [
+		Color(0.94, 0.94, 0.96), Color(0.14, 0.14, 0.16), Color(0.58, 0.32, 0.18),
+		Color(0.86, 0.18, 0.22), Color(0.18, 0.42, 0.78),
+	]
+	var hair_palette := [
+		Color(0.10, 0.08, 0.07), Color(0.36, 0.22, 0.12), Color(0.76, 0.58, 0.32),
+		Color(0.48, 0.18, 0.10), Color(0.24, 0.20, 0.18), Color(0.62, 0.46, 0.26),
+	]
+	var skin_palette := [
+		Color(1.0, 0.94, 0.90), Color(0.92, 0.82, 0.74), Color(0.82, 0.68, 0.56),
+		Color(0.70, 0.54, 0.42), Color(0.58, 0.42, 0.32),
+	]
+	var top_col: Color = top_palette[idx % top_palette.size()]
+	var bot_col: Color = bottom_palette[(idx * 3 + 1) % bottom_palette.size()]
+	var shoe_col: Color = shoe_palette[(idx * 2 + 1) % shoe_palette.size()]
+	var hair_col: Color = hair_palette[(idx * 5) % hair_palette.size()]
+	var skin_col: Color = skin_palette[(idx * 2) % skin_palette.size()]
+	_tint_npc_materials_rec(root, top_col, bot_col, shoe_col, hair_col, skin_col)
+
+func _tint_npc_materials_rec(node: Node, top_c: Color, bot_c: Color, shoe_c: Color, hair_c: Color, skin_c: Color) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mi: MeshInstance3D = node
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(s)
+			if mat is BaseMaterial3D:
+				var mname := mat.resource_name.to_lower()
+				var dup: BaseMaterial3D = mat.duplicate()
+				if mname.contains("outfit_top"):
+					dup.albedo_color = top_c
+				elif mname.contains("outfit_bottom"):
+					dup.albedo_color = bot_c
+				elif mname.contains("footwear"):
+					dup.albedo_color = shoe_c
+				elif mname.contains("hair") or mname.contains("beard") or mname.contains("headwear"):
+					dup.albedo_color = hair_c
+				elif mname.contains("skin") or mname.contains("body"):
+					dup.albedo_color = skin_c
+				mi.set_surface_override_material(s, dup)
+	for c in node.get_children():
+		_tint_npc_materials_rec(c, top_c, bot_c, shoe_c, hair_c, skin_c)
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new()

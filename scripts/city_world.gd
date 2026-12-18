@@ -16,6 +16,7 @@ var world_env: WorldEnvironment = null
 var sky_mat: ProceduralSkyMaterial = null
 var mission_trigger_pos: Vector3 = Vector3(-10.0, 0.18, 12.0)
 var _rng := RandomNumberGenerator.new()
+var _ocean_audio: AudioStreamPlayer = null
 
 func _ready() -> void:
 	GameManager.city_world = self
@@ -23,6 +24,17 @@ func _ready() -> void:
 	_rng.seed = 20021029 # GTA Vice City release date seed!
 	_setup_environment()
 	_build_vice_city()
+	_setup_ocean_audio()
+
+func _setup_ocean_audio() -> void:
+	var stream := GameManager.get_ocean_loop_stream()
+	if stream == null:
+		return
+	_ocean_audio = AudioStreamPlayer.new()
+	_ocean_audio.stream = stream
+	_ocean_audio.volume_db = -26.0
+	add_child(_ocean_audio)
+	_ocean_audio.play()
 
 func _setup_environment() -> void:
 	var root := get_parent()
@@ -91,6 +103,17 @@ func _process(delta: float) -> void:
 			var ph: float = pt["phase"]
 			node.rotation.x = sin(_wind_time * 1.45 + ph) * 0.036
 			node.rotation.z = cos(_wind_time * 1.15 + ph * 1.3) * 0.030
+	# Dynamic ocean surf volume based on distance to the Marina Land shoreline
+	if _ocean_audio != null:
+		var p := GameManager.get_active_position()
+		var d_south := maxf(0.0, 224.0 - p.z)
+		var d_west := maxf(0.0, p.x - (-84.0))
+		var d_east := maxf(0.0, 136.0 - p.x)
+		var d_north := maxf(0.0, p.z - (-84.0))
+		var d_coast := minf(minf(d_south, d_north), minf(d_west, d_east))
+		var proximity := 1.0 - clampf(d_coast / 95.0, 0.0, 1.0)
+		var target_db := lerpf(-28.0, -7.5, proximity * proximity)
+		_ocean_audio.volume_db = lerpf(_ocean_audio.volume_db, target_db, 3.0 * delta)
 
 func _build_vice_city() -> void:
 	for i in range(GRID_MIN, GRID_MAX + 1):

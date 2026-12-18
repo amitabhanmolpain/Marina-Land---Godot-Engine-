@@ -238,6 +238,7 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
 var _sfx_streams: Dictionary = {}
 var _engine_loop_wav: AudioStreamWAV = null
+var _ocean_loop_wav: AudioStreamWAV = null
 var _dialogue_player: AudioStreamPlayer = null
 
 func _ready() -> void:
@@ -268,25 +269,80 @@ func _setup_input_actions() -> void:
 			ev.keycode = keycode
 			InputMap.action_add_event(action_name, ev)
 
+func _load_wav_runtime(res_path: String, loop: bool = false) -> AudioStreamWAV:
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if not FileAccess.file_exists(abs_path):
+		return null
+	var wav := AudioStreamWAV.load_from_file(abs_path)
+	if wav != null and loop:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+		var ch := 2 if wav.stereo else 1
+		var total_frames := int(wav.data.size() / maxi(bytes_per_sample * ch, 1))
+		wav.loop_begin = 0
+		wav.loop_end = total_frames
+	return wav
+
 func _setup_procedural_audio() -> void:
 	for i in range(8):
 		var asp := AudioStreamPlayer.new()
 		asp.volume_db = -8.0
 		add_child(asp)
 		_sfx_players.append(asp)
-	_sfx_streams["pistol"] = _make_noise_burst(0.14, 220.0, 90.0, 0.85)
-	_sfx_streams["smg"] = _make_noise_burst(0.08, 320.0, 140.0, 0.7)
-	_sfx_streams["shotgun"] = _make_noise_burst(0.28, 130.0, 45.0, 1.0)
-	_sfx_streams["punch"] = _make_noise_burst(0.10, 110.0, 50.0, 0.65)
-	_sfx_streams["cash"] = _make_tone_chirp(0.18, 880.0, 1320.0, 0.5)
-	_sfx_streams["horn"] = _make_tone_chirp(0.32, 340.0, 335.0, 0.55)
-	_sfx_streams["checkpoint"] = _make_tone_chirp(0.24, 520.0, 1040.0, 0.6)
-	_sfx_streams["explosion"] = _make_noise_burst(0.65, 90.0, 28.0, 1.0)
-	_sfx_streams["wasted"] = _make_tone_chirp(0.8, 180.0, 62.0, 0.75)
-	_engine_loop_wav = _make_engine_loop_wav()
+	# Real Godot 4 Demo Vehicle WAV Sound Effects
+	var honk1 := _load_wav_runtime("res://assets/audio/sfx/honk_1.wav", false)
+	var honk2 := _load_wav_runtime("res://assets/audio/sfx/honk_2.wav", false)
+	var imp1 := _load_wav_runtime("res://assets/audio/sfx/impact_1.wav", false)
+	var imp2 := _load_wav_runtime("res://assets/audio/sfx/impact_2.wav", false)
+	_sfx_streams["horn"] = honk1 if honk1 != null else _make_tone_chirp(0.32, 340.0, 335.0, 0.55)
+	_sfx_streams["horn_alt"] = honk2 if honk2 != null else _sfx_streams["horn"]
+	_sfx_streams["impact"] = imp1 if imp1 != null else _make_noise_burst(0.18, 120.0, 40.0, 0.7)
+	_sfx_streams["impact_heavy"] = imp2 if imp2 != null else _sfx_streams["impact"]
+	# Clean Foley & UI Interaction SFX
+	_sfx_streams["step_concrete"] = _make_noise_burst(0.065, 190.0, 75.0, 0.28)
+	_sfx_streams["step_sand"] = _make_noise_burst(0.095, 420.0, 180.0, 0.18)
+	_sfx_streams["jump"] = _make_noise_burst(0.11, 140.0, 65.0, 0.35)
+	_sfx_streams["car_door"] = _make_noise_burst(0.16, 155.0, 48.0, 0.55)
+	_sfx_streams["cash"] = _make_tone_chirp(0.18, 880.0, 1320.0, 0.42)
+	_sfx_streams["checkpoint"] = _make_tone_chirp(0.24, 520.0, 1040.0, 0.48)
+	_sfx_streams["wasted"] = _make_tone_chirp(0.8, 180.0, 62.0, 0.65)
+	# Real Engine Loop + Seamless Ambient Ocean Surf Loop
+	var eng_real := _load_wav_runtime("res://assets/audio/sfx/engine.wav", true)
+	_engine_loop_wav = eng_real if eng_real != null else _make_engine_loop_wav()
+	_ocean_loop_wav = _make_ocean_surf_wav()
 	_dialogue_player = AudioStreamPlayer.new()
 	_dialogue_player.volume_db = -1.0
 	add_child(_dialogue_player)
+
+func get_ocean_loop_stream() -> AudioStreamWAV:
+	return _ocean_loop_wav
+
+func _make_ocean_surf_wav() -> AudioStreamWAV:
+	var mix_rate := 22050
+	var duration := 6.0
+	var sample_count := int(duration * mix_rate)
+	var data := PackedByteArray()
+	data.resize(sample_count * 2)
+	var lp1 := 0.0
+	var lp2 := 0.0
+	for i in range(sample_count):
+		var t := float(i) / float(mix_rate)
+		# Gentle rolling surf envelope (two layered swells so the 6s loop is seamless)
+		var env := 0.42 + 0.38 * sin(TAU * t / duration) + 0.20 * sin(TAU * 2.0 * t / duration + 1.1)
+		var white := randf_range(-1.0, 1.0)
+		lp1 = lerpf(lp1, white, 0.06)
+		lp2 = lerpf(lp2, lp1, 0.14)
+		var s16 := int(clampf(lp2 * env * 1.65, -1.0, 1.0) * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = mix_rate
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	wav.data = data
+	return wav
 
 func play_dialogue(speaker: String, text: String, mp3_res_path: String) -> void:
 	var duration := 4.8
@@ -368,9 +424,15 @@ func _make_tone_chirp(duration: float, f0: float, f1: float, gain: float) -> Aud
 	wav.data = data
 	return wav
 
-func play_sfx(_sfx_name: String, _pitch_scale: float = 1.0, _volume_db: float = -8.0) -> void:
-	# Random procedural SFX disabled per user request (only Edge TTS voices & V8 engine audio play)
-	return
+func play_sfx(sfx_name: String, pitch_scale: float = 1.0, volume_db: float = -8.0) -> void:
+	if not _sfx_streams.has(sfx_name) or _sfx_players.is_empty():
+		return
+	var asp := _sfx_players[_sfx_idx % _sfx_players.size()]
+	_sfx_idx = (_sfx_idx + 1) % _sfx_players.size()
+	asp.stream = _sfx_streams[sfx_name]
+	asp.pitch_scale = pitch_scale
+	asp.volume_db = volume_db
+	asp.play()
 
 func _process(delta: float) -> void:
 	if is_wasted:

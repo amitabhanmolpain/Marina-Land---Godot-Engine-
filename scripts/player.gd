@@ -39,6 +39,9 @@ var _current_anim: String = ""
 var _walk_shader_mats: Array[ShaderMaterial] = []
 var _walk_phase: float = 0.0
 var _walk_amp: float = 0.0
+var _step_timer: float = 0.0
+var _action_anim: String = ""
+var _action_anim_timer: float = 0.0
 
 var cam_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -89,6 +92,9 @@ func _build_character_visuals() -> void:
 			"Idle": "res://assets/models/animations/m_idle.glb",
 			"Walk": "res://assets/models/animations/m_walk_swagger.glb",
 			"Run": "res://assets/models/animations/m_run.glb",
+			"Talk": "res://assets/models/animations/m_talk.glb",
+			"Work": "res://assets/models/animations/m_work.glb",
+			"Dance": "res://assets/models/animations/m_dance.glb",
 		})
 		if anim_player and anim_player.has_animation("Idle"):
 			anim_player.play("Idle")
@@ -417,6 +423,7 @@ func _physics_process(delta: float) -> void:
 	# Jump
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = JUMP_VELOCITY
+		GameManager.play_sfx("jump", randf_range(0.95, 1.08), -14.0)
 
 	# Weapons removed — pure peaceful Los Santos exploration & driving
 	is_aiming = false
@@ -485,8 +492,31 @@ func _physics_process(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, 10.0 * delta)
 	spring_arm.position.x = lerpf(spring_arm.position.x, 0.65 if is_aiming else 0.42, 10.0 * delta)
 
-	# Procedural character animation
-	_animate_character(delta, Vector2(velocity.x, velocity.z).length(), is_crouching)
+	# Procedural character animation (Idle, Walk Swagger, Run, Talk, Work/Inspect, Dance emote on G!)
+	if Input.is_physical_key_pressed(KEY_G):
+		_action_anim = "Dance"
+		_action_anim_timer = 4.2
+	elif Input.is_action_just_pressed("talk"):
+		_action_anim = "Talk"
+		_action_anim_timer = 2.6
+	if _action_anim_timer > 0.0:
+		_action_anim_timer -= delta
+		if _action_anim_timer <= 0.0:
+			_action_anim = ""
+	var h_spd := Vector2(velocity.x, velocity.z).length()
+	if h_spd > 0.65:
+		_action_anim = ""
+		_action_anim_timer = 0.0
+	_animate_character(delta, h_spd, is_crouching)
+	if is_on_floor() and h_spd > 1.2:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			var on_sand := global_position.z > 142.0
+			var step_sfx := "step_sand" if on_sand else "step_concrete"
+			GameManager.play_sfx(step_sfx, randf_range(0.90, 1.14), -16.0 if not on_sand else -18.0)
+			_step_timer = 0.31 if h_spd > 6.5 else 0.48
+	else:
+		_step_timer = 0.08
 
 	# Combat & Reload
 	_process_combat(delta)
@@ -506,6 +536,14 @@ func _animate_character(delta: float, horiz_speed: float, is_crouching: bool) ->
 			anim_player.speed_scale = clampf(horiz_speed / 3.8, 0.85, 1.35)
 			_walk_phase += delta * 5.8
 			torso_node.rotation.z = lerpf(torso_node.rotation.z, sin(_walk_phase) * 0.055, 8.0 * delta)
+		elif is_crouching and anim_player.has_animation("Work"):
+			wanted = "Work"
+			anim_player.speed_scale = 1.0
+			torso_node.rotation.z = lerpf(torso_node.rotation.z, 0.0, 8.0 * delta)
+		elif _action_anim != "" and anim_player.has_animation(_action_anim):
+			wanted = _action_anim
+			anim_player.speed_scale = 1.0
+			torso_node.rotation.z = lerpf(torso_node.rotation.z, 0.0, 8.0 * delta)
 		else:
 			anim_player.speed_scale = 1.0
 			torso_node.rotation.z = lerpf(torso_node.rotation.z, 0.0, 8.0 * delta)
@@ -684,6 +722,7 @@ func enter_vehicle(veh: CharacterBody3D) -> void:
 	visible = false
 	col_shape.disabled = true
 	veh.set_driver_player(self)
+	GameManager.play_sfx("car_door", randf_range(0.92, 1.05), -10.0)
 	GameManager.vehicle_entered.emit(veh)
 	# Stealing a police car immediately gives 2 stars!
 	if veh.is_police:
@@ -697,6 +736,7 @@ func exit_vehicle() -> void:
 		return
 	var exit_pos := current_vehicle.global_position - current_vehicle.global_transform.basis.x * 2.4 + Vector3(0, 0.4, 0)
 	current_vehicle.remove_driver_player()
+	GameManager.play_sfx("car_door", randf_range(0.98, 1.12), -10.0)
 	is_in_vehicle = false
 	current_vehicle = null
 	GameManager.current_vehicle = null

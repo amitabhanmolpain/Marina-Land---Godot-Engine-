@@ -50,16 +50,25 @@ var npc_cruise_speed: float = 11.5
 var npc_waypoints: Array[Vector3] = []
 var npc_wp_idx: int = 0
 var _road_bounce_t: float = 0.0
+var _impact_sfx_cd: float = 0.0
 var _wheel_rig: Array[Dictionary] = []
 var _wheel_spin: float = 0.0
 var _vis_steer: float = 0.0
 var _prev_speed: float = 0.0
+var _avoid_dir: float = 0.0
+var _avoid_timer: float = 0.0
+var _honk_cd: float = 0.0
+var _scold_cd: float = 0.0
+var _headlight_spots: Array[SpotLight3D] = []
+var _headlight_mat: StandardMaterial3D = null
+var _rear_light: OmniLight3D = null
 
 func _ready() -> void:
 	add_to_group("vehicles")
 	_build_collision()
 	_build_visuals()
 	_setup_wheel_rig()
+	_build_vehicle_lights()
 	_build_camera_rig()
 	engine_audio = AudioStreamPlayer.new()
 	engine_audio.stream = GameManager.get_engine_loop_stream()
@@ -69,10 +78,14 @@ func _ready() -> void:
 		_spawn_visible_npc_driver()
 
 func _spawn_visible_npc_driver() -> void:
-	var drv := GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", 0.86, "y", false)
+	# Seat driver deeply & scaled inside the cabin so head/shoulders NEVER poke out of the roof or windshield!
+	var drv := GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", 0.68, "y", false)
 	if drv != null:
-		# Seated low inside the driver bucket seat (never standing through the roof!)
-		drv.position = Vector3(-0.38, -0.26, 0.28)
+		if vehicle_type == "super":
+			drv.position = Vector3(-0.32, -0.44, 0.22)
+		else:
+			# Low closed-roof supercars (Lamborghini Aventador / Porsche GT3 RS)
+			drv.position = Vector3(-0.30, -0.54, 0.14)
 		drv.rotation.y = PI
 		chassis_root.add_child(drv)
 		_pose_seated_driver(drv)
@@ -417,6 +430,79 @@ func _build_visuals() -> void:
 		wheels.append(w_pivot)
 		if idx < 2:
 			front_wheels.append(w_pivot)
+
+func _build_vehicle_lights() -> void:
+	# NO floating rectangular BoxMesh lights outside the body!
+	# Instead, light up each GLB car's EXISTING native headlight/taillight materials directly,
+	# and tuck invisible SpotLight3D beams & rear OmniLight3D glow right inside the real bumpers.
+	_headlight_mat = StandardMaterial3D.new()
+	_headlight_mat.albedo_color = Color(1.0, 0.98, 0.92)
+	_headlight_mat.emission_enabled = true
+	_headlight_mat.emission = Color(1.0, 0.96, 0.84)
+	_headlight_mat.emission_energy_multiplier = 3.2
+
+	brake_light_mat = StandardMaterial3D.new()
+	brake_light_mat.albedo_color = Color(0.95, 0.08, 0.08)
+	brake_light_mat.emission_enabled = true
+	brake_light_mat.emission = Color(1.0, 0.08, 0.06)
+	brake_light_mat.emission_energy_multiplier = 2.4
+
+	_enable_native_car_lights(chassis_root)
+
+	# Tucked forward headlight beams aligned to the real front lamps
+	var front_z := -2.02
+	var front_x := 0.60
+	var front_y := 0.56
+	if vehicle_type == "race":
+		front_z = -2.08
+		front_x = 0.62
+		front_y = 0.48
+	elif vehicle_type == "porsche":
+		front_z = -1.96
+		front_x = 0.58
+		front_y = 0.58
+
+	for side_x in [-front_x, front_x]:
+		var spot := SpotLight3D.new()
+		spot.position = Vector3(side_x, front_y, front_z)
+		spot.light_color = Color(1.0, 0.95, 0.82)
+		spot.light_energy = 4.2
+		spot.spot_range = 24.0
+		spot.spot_angle = 36.0
+		spot.spot_attenuation = 1.2
+		spot.rotation_degrees = Vector3(-9.0, 0.0, 0.0)
+		chassis_root.add_child(spot)
+		_headlight_spots.append(spot)
+
+	# Subtle red rear glow aligned to the real taillights
+	_rear_light = OmniLight3D.new()
+	_rear_light.position = Vector3(0.0, 0.64, 2.12)
+	_rear_light.light_color = Color(1.0, 0.14, 0.10)
+	_rear_light.light_energy = 0.95
+	_rear_light.omni_range = 4.4
+	chassis_root.add_child(_rear_light)
+
+func _enable_native_car_lights(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mi: MeshInstance3D = node
+		var nlow := mi.name.to_lower()
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(s)
+			var mname := mat.resource_name.to_lower() if mat is BaseMaterial3D else ""
+			if mname.contains("headlight") or mname.contains("projector_glass") or nlow == "obj_headlight" or nlow == "lights":
+				mi.set_surface_override_material(s, _headlight_mat)
+			elif mname.contains("taillight_emissive") or mname.contains("taillight_brake") or mname.contains("taillight_glass") or nlow == "obj_tail_light" or nlow == "obj_tail_led_plate" or nlow == "lights_red":
+				mi.set_surface_override_material(s, brake_light_mat)
+			elif mname == "glass_gray":
+				var gmat := StandardMaterial3D.new()
+				gmat.albedo_color = Color(0.06, 0.10, 0.14, 0.72)
+				gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				gmat.metallic = 0.85
+				gmat.roughness = 0.08
+				gmat.clearcoat_enabled = true
+				mi.set_surface_override_material(s, gmat)
+	for c in node.get_children():
+		_enable_native_car_lights(c)
 
 func _build_camera_rig() -> void:
 	cam_pivot = Node3D.new()
@@ -823,17 +909,29 @@ func _physics_process(delta: float) -> void:
 		global_position.y = 0.1
 		velocity.y = 0.0
 
-	# Smooth GTA-style wall collision response (glancing hits slide cleanly, head-on hits bleed speed naturally!)
+	# Smooth GTA-style wall collision response + Edge TTS angry driver scolding when player hits an NPC car!
+	_impact_sfx_cd = maxf(0.0, _impact_sfx_cd - delta)
+	_scold_cd = maxf(0.0, _scold_cd - delta)
 	for i in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
 		var normal := col.get_normal()
 		if absf(normal.y) < 0.5:
 			var impact: float = absf(current_speed)
 			var head_on := absf(forward.dot(normal))
+			var collider = col.get_collider()
+			if is_player_driven and impact > 4.2 and head_on > 0.35 and _impact_sfx_cd <= 0.0:
+				var imp_key := "impact_heavy" if impact > 14.0 else "impact"
+				GameManager.play_sfx(imp_key, randf_range(0.90, 1.12), -6.5 if impact > 14.0 else -11.0)
+				_impact_sfx_cd = 0.35
+			if collider and collider.is_in_group("vehicles") and impact > 1.8:
+				var other_v: Node3D = collider
+				if is_player_driven and other_v.was_ai_driven and other_v.has_method("scold_player"):
+					other_v.scold_player()
+				elif was_ai_driven and other_v.get("is_player_driven"):
+					scold_player()
 			current_speed *= clampf(1.0 - head_on * 0.88, 0.0, 0.88)
 			if impact < 1.5 and head_on > 0.5:
 				current_speed = 0.0
-			var collider = col.get_collider()
 			if collider and collider.is_in_group("pedestrians") and impact > 2.2:
 				if collider.has_method("apply_push"):
 					collider.apply_push(forward * clampf(impact * 0.35, 2.0, 5.5))
@@ -868,7 +966,11 @@ func _physics_process(delta: float) -> void:
 		engine_audio.volume_db = lerpf(engine_audio.volume_db, -15.0 + rpm_ratio * 7.0, 6.0 * delta)
 
 	if brake_light_mat:
-		brake_light_mat.emission_energy_multiplier = 4.2 if (throttle < -0.05 or handbrake) else 0.8
+		var braking := (throttle < -0.05 or handbrake)
+		brake_light_mat.emission_energy_multiplier = 5.5 if braking else 2.0
+		if _rear_light:
+			_rear_light.light_energy = 3.2 if braking else 1.1
+			_rear_light.omni_range = 6.5 if braking else 4.8
 
 	if (is_police or vehicle_type == "ambulance") and red_siren_mat and blue_siren_mat:
 		if siren_on:
@@ -889,36 +991,92 @@ func _physics_process(delta: float) -> void:
 		cam_pivot.rotation.x = _cam_orbit_pitch
 		camera.fov = lerpf(camera.fov, 76.0 + clampf(absf(current_speed) * 0.35, 0.0, 18.0), 5.0 * delta)
 
-func _compute_traffic_ai(_delta: float) -> Vector2:
-	# Raycast ahead: brake smoothly for player, citizens, or parked cars (zero collisions!)
+func scold_player() -> void:
+	if _scold_cd > 0.0:
+		return
+	_scold_cd = 4.2
+	var lines := [
+		["Angry Driver", "Hey! Watch where you are going, man! You just scratched my paint!", "res://assets/audio/dialogues/scold_0.mp3"],
+		["Angry Driver", "Are you blind?! Learn how to drive before you wreck somebody else's car!", "res://assets/audio/dialogues/scold_1.mp3"],
+		["Angry Driver", "Whoa, seriously?! Get off the road if you can't stay in your own lane!", "res://assets/audio/dialogues/scold_2.mp3"],
+		["Angry Driver", "Hey buddy, that bumper costs more than your apartment! Back off!", "res://assets/audio/dialogues/scold_3.mp3"],
+		["Angry Driver", "Oh my god, watch it! You nearly ran me straight off Ocean Drive!", "res://assets/audio/dialogues/scold_4.mp3"],
+	]
+	var pick: Array = lines[randi() % lines.size()]
+	GameManager.play_sfx("horn_alt", randf_range(0.95, 1.06), -6.0)
+	GameManager.play_dialogue(pick[0], pick[1], pick[2])
+
+func _compute_traffic_ai(delta: float) -> Vector2:
+	# Multi-ray steering AI: cruise smoothly along the avenue loop, honk if the player blocks them,
+	# and steer cleanly AROUND blocking vehicles instead of reversing back and forth!
 	var space := get_world_3d().direct_space_state
 	var fwd := -global_transform.basis.z
-	var start := global_position + Vector3(0, 0.75, 0) + fwd * 2.7
-	var query := PhysicsRayQueryParameters3D.create(start, start + fwd * 10.5)
-	query.exclude = [get_rid()]
-	var hit := space.intersect_ray(query)
-	if not hit.is_empty():
-		return Vector2(-0.85, 0.0)
+	var right := global_transform.basis.x
+	var origin := global_position + Vector3(0.0, 0.75, 0.0) + fwd * 2.55
 
-	# Smooth closed road-circuit waypoint driving around Vice Coast avenues!
+	var q_c := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 12.5)
+	q_c.exclude = [get_rid()]
+	var hit_c := space.intersect_ray(q_c)
+
+	var dir_l := (fwd - right * 0.55).normalized()
+	var dir_r := (fwd + right * 0.55).normalized()
+	var q_l := PhysicsRayQueryParameters3D.create(origin, origin + dir_l * 10.5)
+	q_l.exclude = [get_rid()]
+	var hit_l := space.intersect_ray(q_l)
+	var q_r := PhysicsRayQueryParameters3D.create(origin, origin + dir_r * 10.5)
+	q_r.exclude = [get_rid()]
+	var hit_r := space.intersect_ray(q_r)
+
+	_avoid_timer = maxf(0.0, _avoid_timer - delta)
+	_honk_cd = maxf(0.0, _honk_cd - delta)
+
+	if not hit_c.is_empty():
+		var hit_pos: Vector3 = hit_c["position"]
+		var hit_obj = hit_c["collider"]
+		var clear_dist := origin.distance_to(hit_pos)
+		# Honk real horn when blocked by the player or player's car!
+		var blocked_by_player := false
+		if hit_obj != null:
+			if hit_obj.is_in_group("player"):
+				blocked_by_player = true
+			elif hit_obj.is_in_group("vehicles") and hit_obj.get("is_player_driven"):
+				blocked_by_player = true
+		if blocked_by_player and _honk_cd <= 0.0:
+			var horn_key := "horn" if randf() < 0.5 else "horn_alt"
+			GameManager.play_sfx(horn_key, randf_range(0.92, 1.08), -7.5)
+			_honk_cd = 2.4
+		if _avoid_timer <= 0.0 or _avoid_dir == 0.0:
+			var dist_l := 12.0 if hit_l.is_empty() else origin.distance_to(hit_l["position"])
+			var dist_r := 12.0 if hit_r.is_empty() else origin.distance_to(hit_r["position"])
+			# Steer toward whichever side has more open space (+1 = left, -1 = right)
+			_avoid_dir = 1.0 if dist_l >= dist_r else -1.0
+			_avoid_timer = 1.35
+		var avoid_throttle := 0.42 if clear_dist > 3.4 else 0.0
+		return Vector2(avoid_throttle, _avoid_dir * 0.92)
+
+	if _avoid_timer > 0.0:
+		# Hold brief lane-change arc so the car clears the overtaken vehicle cleanly
+		return Vector2(0.55, _avoid_dir * 0.35)
+	_avoid_dir = 0.0
+
+	# Smooth closed road-circuit waypoint driving around Marina Land avenues!
 	if not npc_waypoints.is_empty():
 		var wp := npc_waypoints[npc_wp_idx]
 		var to_wp := wp - global_position
 		to_wp.y = 0.0
-		if to_wp.length() < 6.5:
+		if to_wp.length() < 7.5:
 			npc_wp_idx = (npc_wp_idx + 1) % npc_waypoints.size()
 			wp = npc_waypoints[npc_wp_idx]
 			to_wp = wp - global_position
 			to_wp.y = 0.0
 		var desired := to_wp.normalized()
 		var cross_y := fwd.cross(desired).y
-		var steer_cmd := clampf(cross_y * 2.6, -1.0, 1.0)
-		# Slow gently into sharp 90-degree corners, accelerate smoothly on straights!
-		var corner_speed := npc_cruise_speed * (0.55 if absf(steer_cmd) > 0.45 else 1.0)
-		var throttle_cmd := 0.58 if current_speed < corner_speed else 0.05
+		var steer_cmd := clampf(cross_y * 2.5, -1.0, 1.0)
+		var corner_speed := npc_cruise_speed * (0.58 if absf(steer_cmd) > 0.45 else 1.0)
+		var throttle_cmd := 0.62 if current_speed < corner_speed else 0.08
 		return Vector2(throttle_cmd, steer_cmd)
 
-	var throttle := 0.52 if current_speed < npc_cruise_speed else 0.05
+	var throttle := 0.56 if current_speed < npc_cruise_speed else 0.08
 	return Vector2(throttle, 0.0)
 
 func _compute_police_chase_ai(_delta: float) -> Vector2:
