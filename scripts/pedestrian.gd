@@ -56,7 +56,8 @@ func _ready() -> void:
 	_pick_new_walk_dir()
 
 func _build_collision() -> void:
-	floor_snap_length = 0.40
+	safe_margin = 0.006
+	floor_snap_length = 0.45
 	floor_max_angle = 0.85
 	floor_stop_on_slope = true
 	col_shape = CollisionShape3D.new()
@@ -71,14 +72,10 @@ func _build_visuals() -> void:
 	body_root = Node3D.new()
 	add_child(body_root)
 
-	# Mix 5 distinct realistic human 3D citizen models (Thrixel custom NPCs + ReadyPlayerMe humans + optional Hi3D NPC)!
-	# 7 distinct rigged human citizens playing real motion-captured Mixamo walk/run/idle/talk/work/dance clips!
+	# Clean, grounded rigged human citizens with natural motion-captured walk clips (removed ginger bearded A-pose avatars!)
 	var model_pool := [
 		["res://assets/models/characters/avatar_1.glb", true, false],
-		["res://assets/models/characters/avatar_2.glb", false, false],
 		["res://assets/models/characters/avatar_3.glb", true, false],
-		["res://assets/models/characters/avatar_4.glb", false, false],
-		["res://assets/models/characters/avatar_5.glb", false, false],
 		["res://assets/models/characters/avatar_6.glb", true, false],
 		["res://assets/models/characters/citizen.glb", false, false],
 	]
@@ -127,6 +124,7 @@ func _build_visuals() -> void:
 
 	if glb_ped != null:
 		glb_ped.rotation.y = PI
+		glb_ped.position.y = -0.025
 		body_root.add_child(glb_ped)
 		_skeleton = GameManager.find_skeleton(glb_ped)
 		if _skeleton != null:
@@ -165,7 +163,7 @@ func _build_visuals() -> void:
 				or _skeleton.find_bone("mixamorig_LeftUpLeg") != -1
 			)
 			if has_mixamo_legs:
-				var walk_path := "res://assets/models/animations/f_walk.glb" if is_female else "res://assets/models/animations/m_walk.glb"
+				var walk_path := "res://assets/models/animations/f_walk.glb" if is_female else "res://assets/models/animations/m_walk_swagger.glb"
 				var idle_path := "res://assets/models/animations/f_idle.glb" if is_female else "res://assets/models/animations/m_idle.glb"
 				var talk_path := "res://assets/models/animations/f_talk.glb" if is_female else "res://assets/models/animations/m_talk.glb"
 				var dance_path := "res://assets/models/animations/f_dance.glb" if is_female else "res://assets/models/animations/m_dance.glb"
@@ -386,46 +384,17 @@ func _physics_process(delta: float) -> void:
 				var ang := randf_range(0.0, TAU)
 				walk_dir = Vector3(sin(ang), 0.0, cos(ang)).normalized()
 	else:
-		# Living their own life: calm stroll along sidewalks, pausing to admire shops/take a breather, or chatting with nearby citizens!
-		_chat_cooldown = maxf(0.0, _chat_cooldown - delta)
-		_life_timer -= delta
-		if _life_state == "stroll":
-			speed = _stroll_speed
-			_dir_timer -= delta
-			if _dir_timer <= 0.0:
-				_pick_new_walk_dir()
-			if _life_timer <= 0.0:
-				_life_state = "pause"
-				_life_timer = randf_range(3.5, 7.5)
-			elif _chat_cooldown <= 0.0:
-				for other in get_tree().get_nodes_in_group("pedestrians"):
-					if other != self and is_instance_valid(other) and not other.is_dead:
-						if other.global_position.distance_to(global_position) < 2.8:
-							_life_state = "chat"
-							_life_timer = randf_range(4.5, 7.0)
-							_chat_target = other.global_position
-							_chat_cooldown = 22.0
-							break
-		elif _life_state == "pause":
-			speed = 0.0
-			if _life_timer <= 0.0:
-				_life_state = "stroll"
-				_life_timer = randf_range(7.0, 15.0)
-				_pick_new_walk_dir()
-		elif _life_state == "chat":
-			speed = 0.0
-			var to_c := _chat_target - global_position
-			to_c.y = 0.0
-			if to_c.length() > 0.1:
-				desired_dir = to_c.normalized()
-			if _life_timer <= 0.0:
-				_life_state = "stroll"
-				_life_timer = randf_range(7.0, 14.0)
-				_pick_new_walk_dir()
+		# Continuous natural sidewalk strolling with active motion-captured stride (never freezes stiffly on the road!)
+		speed = _stroll_speed
+		_dir_timer -= delta
+		if _dir_timer <= 0.0:
+			_pick_new_walk_dir()
 
-		if absf(global_position.x - 26.0) > 88.0 or global_position.z < -58.0 or global_position.z > 152.0:
-			desired_dir = (Vector3(26.0, 0.0, 42.0) - global_position).normalized()
+		if global_position.x < -55.0 or global_position.x > 107.0 or global_position.z < -55.0 or global_position.z > 144.0:
+			desired_dir = (Vector3(26.0, 0.0, 42.0) - global_position)
 			desired_dir.y = 0.0
+			desired_dir = desired_dir.normalized()
+			walk_dir = desired_dir
 
 	# Real obstacle avoidance raycast + NPC-to-NPC physical separation so nobody clips or slides into obstacles!
 	var sep_vec := Vector3.ZERO

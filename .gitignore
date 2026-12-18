@@ -1,23 +1,46 @@
-# Godot 4+ local cache & export staging
+# Godot 4+ local caches, generated import sidecars & user data
 .godot/
+.import/
+*.import
+*.translation
+export_presets.cfg
+override.cfg
+
+# Raw / duplicate staging & concept scratch folders
+thrixel_assets/
+assets/concepts/
+addons/kaykit_city_builder_bits/
+addons/*/example/
+addons/*/screenshots/
+
+# OS & editor temporary files
 *.tmp
 *.log
+*.bak
+*.swp
 .DS_Store
 Thumbs.db
-.import/
+desktop.ini
+.vscode/
+.idea/
 
-# Duplicate raw Thrixel staging directory (already synced to assets/models/thrixel/)
-thrixel_assets/
-
-# Python / environment caches & secrets
+# Python / tool caches & local secrets
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
 .env
+.env.*
 *.key
 *.pem
 
-# Exported game builds
+# Exported builds & archives
 builds/
+build/
+dist/
 *.exe
 *.pck
+*.apk
+*.aab
+*.dmg
 *.zip

@@ -69,7 +69,7 @@ func _ready() -> void:
 		_spawn_visible_npc_driver()
 
 func _spawn_visible_npc_driver() -> void:
-	var drv := GameManager.load_glb_runtime("res://assets/models/characters/avatar_5.glb", 0.86, "y", false)
+	var drv := GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", 0.86, "y", false)
 	if drv != null:
 		# Seated low inside the driver bucket seat (never standing through the roof!)
 		drv.position = Vector3(-0.38, -0.26, 0.28)
@@ -101,12 +101,12 @@ func _pose_seated_driver(drv: Node3D) -> void:
 			skel.set_bone_pose_rotation(idx, rest_rot * Quaternion.from_euler(poses[bname]))
 
 func configure(vtype: String, col: Color = Color.TRANSPARENT, ai_mode: bool = false) -> void:
-	# Strictly use only our 4 photorealistic high-detail PBR sports/muscle cars!
+	# Strictly use ONLY our 3 ultra-clean photorealistic supercars (Ferrari 458, Lamborghini Aventador, Porsche 911 GT3 RS)!
 	match vtype:
-		"sedan", "suv", "police":
+		"sedan", "suv", "police", "mustang", "muscle":
 			vtype = "porsche"
-		"taxi", "van", "muscle", "ambulance":
-			vtype = "mustang"
+		"taxi", "van", "ambulance":
+			vtype = "super"
 	vehicle_type = vtype
 	is_ai_traffic = ai_mode
 	was_ai_driven = ai_mode
@@ -221,7 +221,7 @@ func _build_visuals() -> void:
 				_upgrade_lamborghini_materials(glb_car, primary_color)
 				_collect_glb_wheels(glb_car)
 				return
-		"porsche":
+		"porsche", "mustang":
 			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/porsche_godot.glb", 4.55, "max_xz", true)
 			if glb_car != null:
 				glb_car.rotation.y = PI
@@ -229,104 +229,6 @@ func _build_visuals() -> void:
 				_upgrade_everyday_car_materials(glb_car, primary_color)
 				_collect_glb_wheels(glb_car)
 				return
-		"mustang":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/car_concept_godot.glb", 4.65, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				_straighten_showroom_wheels(glb_car)
-				_upgrade_everyday_car_materials(glb_car, primary_color)
-				_collect_glb_wheels(glb_car)
-				return
-		"sedan":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/hi3d/sedan_hi3d.glb", 4.55, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/car_concept_godot.glb", 4.55, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/sedan.glb", 4.45, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				_upgrade_everyday_car_materials(glb_car, primary_color)
-				_collect_glb_wheels(glb_car)
-				return
-		"taxi":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/hi3d/taxi_hi3d.glb", 4.55, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/car_concept_godot.glb", 4.55, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/taxi.glb", 4.45, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				_upgrade_everyday_car_materials(glb_car, primary_color)
-				_collect_glb_wheels(glb_car)
-				# Illuminated Miami Yellow Cab Roof Beacon
-				var taxi_sign_mat := StandardMaterial3D.new()
-				taxi_sign_mat.albedo_color = Color(1.0, 0.84, 0.14)
-				taxi_sign_mat.emission_enabled = true
-				taxi_sign_mat.emission = Color(1.0, 0.80, 0.12)
-				taxi_sign_mat.emission_energy_multiplier = 1.6
-				_add_box(chassis_root, Vector3(0.54, 0.16, 0.22), Vector3(0.0, 1.46, -0.05), taxi_sign_mat)
-				for z_off in [-0.12, 0.12]:
-					var t_lbl := Label3D.new()
-					t_lbl.text = "TAXI"
-					t_lbl.font_size = 18
-					t_lbl.modulate = Color(0.06, 0.06, 0.08)
-					t_lbl.position = Vector3(0.0, 1.46, -0.05 + z_off)
-					if z_off < 0.0:
-						t_lbl.rotation.y = PI
-					chassis_root.add_child(t_lbl)
-				return
-		"suv":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/hi3d/suv_hi3d.glb", 4.75, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/car_concept_godot.glb", 4.75, "max_xz", true)
-				if glb_car != null:
-					glb_car.scale = Vector3(1.05, 1.22, 1.0)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/suv-luxury.glb", 4.65, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				_upgrade_everyday_car_materials(glb_car, primary_color)
-				_collect_glb_wheels(glb_car)
-				var rail_m := StandardMaterial3D.new()
-				rail_m.albedo_color = Color(0.84, 0.86, 0.90)
-				rail_m.metallic = 0.9
-				rail_m.roughness = 0.18
-				_add_box(chassis_root, Vector3(0.05, 0.05, 1.65), Vector3(-0.56, 1.66, 0.12), rail_m)
-				_add_box(chassis_root, Vector3(0.05, 0.05, 1.65), Vector3(0.56, 1.66, 0.12), rail_m)
-				return
-		"van":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/delivery_van_godot.glb", 5.0, "max_xz", true)
-			if glb_car == null:
-				glb_car = GameManager.load_glb_runtime("res://assets/models/cars/van.glb", 4.65, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				_collect_glb_wheels(glb_car)
-				return
-		"ambulance":
-			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/ambulance_fast.glb", 5.4, "max_xz", true)
-			if glb_car != null:
-				glb_car.rotation.y = PI
-				chassis_root.add_child(glb_car)
-				red_siren_mat = StandardMaterial3D.new()
-				red_siren_mat.albedo_color = Color(1.0, 0.08, 0.08)
-				red_siren_mat.emission_enabled = true
-				red_siren_mat.emission = Color(1.0, 0.06, 0.06)
-				red_siren_mat.emission_energy_multiplier = 5.0
-				blue_siren_mat = StandardMaterial3D.new()
-				blue_siren_mat.albedo_color = Color(0.96, 0.98, 1.0)
-				blue_siren_mat.emission_enabled = true
-				blue_siren_mat.emission = Color(1.0, 0.98, 0.96)
-				blue_siren_mat.emission_energy_multiplier = 5.0
-				_add_box(chassis_root, Vector3(0.55, 0.14, 0.22), Vector3(-0.42, 2.38, -0.45), red_siren_mat)
-				_add_box(chassis_root, Vector3(0.55, 0.14, 0.22), Vector3(0.42, 2.38, -0.45), blue_siren_mat)
-				return
-			_build_realistic_ambulance()
-			return
 		_:
 			glb_car = GameManager.load_glb_runtime("res://assets/models/cars/porsche_godot.glb", 4.55, "max_xz", true)
 			if glb_car != null:

@@ -101,9 +101,9 @@ func _build_vice_city() -> void:
 	ground.name = "CityGround"
 	var ground_mesh := MeshInstance3D.new()
 	var gbox := BoxMesh.new()
-	gbox.size = Vector3(320.0, 1.0, 320.0)
+	gbox.size = Vector3(220.0, 1.0, 198.0)
 	ground_mesh.mesh = gbox
-	ground_mesh.position = Vector3(26.0, -0.5, 45.0)
+	ground_mesh.position = Vector3(26.0, -0.5, 15.0)
 	var asphalt_mat := StandardMaterial3D.new()
 	var asphalt_tex := GameManager.load_texture_runtime("res://assets/textures/ph_asphalt_diff.jpg")
 	if asphalt_tex == null:
@@ -157,7 +157,10 @@ func _build_vice_city() -> void:
 			var center_z := (float(gz) + 0.5) * CELL_SIZE
 			_build_vice_block(gx, gz, Vector3(center_x, 0.0, center_z), lamp_bulb_mat)
 
-	# 4. Wide Tropical Vice City Ocean Beach right at the south end (z > 112)!
+	# 4. Outer Waterfront Coastal Houses with Real 3D Entry Doors + Sea-Wall Promenade + 3D Traffic Lights!
+	_build_waterfront_coastal_edges()
+
+	# 5. Wide Tropical Ocean Beach + 360° Flowing Surrounding Ocean Water!
 	_build_ocean_beach()
 
 	# 5. Ocean Drive Coffee Kiosk (removed fake construction props)
@@ -1137,12 +1140,276 @@ func _build_plaza_park(center: Vector3) -> void:
 	for toff in [Vector2(-13, -13), Vector2(13, -13), Vector2(-13, 13), Vector2(13, 13)]:
 		_build_palm_tree(Vector3(center.x + toff.x, 0.28, center.z + toff.y))
 
+func _build_waterfront_coastal_edges() -> void:
+	# Stone sidewalk mat + seawall mat + terracotta roof mat
+	var sw_mat := StandardMaterial3D.new()
+	var sw_tex := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_diff.jpg")
+	var sw_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_nor.jpg")
+	if sw_tex:
+		sw_mat.albedo_texture = sw_tex
+		sw_mat.uv1_triplanar = true
+		sw_mat.uv1_scale = Vector3(0.26, 0.26, 0.26)
+	if sw_nrm:
+		sw_mat.normal_enabled = true
+		sw_mat.normal_texture = sw_nrm
+		sw_mat.normal_scale = 0.9
+	sw_mat.albedo_color = Color(0.76, 0.75, 0.73)
+	sw_mat.roughness = 0.84
+
+	var wall_rail_mat := StandardMaterial3D.new()
+	if sw_tex:
+		wall_rail_mat.albedo_texture = sw_tex
+		wall_rail_mat.uv1_triplanar = true
+		wall_rail_mat.uv1_scale = Vector3(0.4, 0.4, 0.4)
+	wall_rail_mat.albedo_color = Color(0.86, 0.84, 0.80)
+	wall_rail_mat.roughness = 0.70
+
+	# Raised waterfront sidewalks & stone sea-wall barriers along West (x=-84..-59), East (x=111..136), and North (z=-84..-59)!
+	var strips := [
+		[Vector3(25.0, 0.22, 196.0), Vector3(-71.5, 0.11, 14.0)],
+		[Vector3(25.0, 0.22, 196.0), Vector3(123.5, 0.11, 14.0)],
+		[Vector3(170.0, 0.22, 25.0), Vector3(26.0, 0.11, -71.5)],
+	]
+	for st in strips:
+		var sb := StaticBody3D.new()
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var sz_s: Vector3 = st[0]
+		var pos_s: Vector3 = st[1]
+		bm.size = sz_s
+		mi.mesh = bm
+		mi.position = pos_s
+		mi.material_override = sw_mat
+		sb.add_child(mi)
+		var col := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = sz_s
+		col.shape = sh
+		col.position = pos_s
+		sb.add_child(col)
+		add_child(sb)
+
+	# Low coastal stone sea-walls overlooking the flowing blue ocean
+	var seawalls := [
+		[Vector3(0.75, 0.95, 224.0), Vector3(-83.6, 0.48, 26.0)],
+		[Vector3(0.75, 0.95, 224.0), Vector3(135.6, 0.48, 26.0)],
+		[Vector3(220.0, 0.95, 0.75), Vector3(26.0, 0.48, -83.6)],
+	]
+	for sw in seawalls:
+		var rsb := StaticBody3D.new()
+		var rmi := MeshInstance3D.new()
+		var rbm := BoxMesh.new()
+		var rsz: Vector3 = sw[0]
+		var rpos: Vector3 = sw[1]
+		rbm.size = rsz
+		rmi.mesh = rbm
+		rmi.position = rpos
+		rmi.material_override = wall_rail_mat
+		rsb.add_child(rmi)
+		var rcol := CollisionShape3D.new()
+		var rsh := BoxShape3D.new()
+		rsh.size = rsz
+		rcol.shape = rsh
+		rcol.position = rpos
+		rsb.add_child(rcol)
+		add_child(rsb)
+
+	# 18 Waterfront Coastal Houses WITH Real 3D Wooden Doors, Porches, Windows & Terracotta Roofs facing the outer avenues!
+	var west_z := [-42.0, -14.0, 14.0, 42.0, 70.0, 96.0]
+	for idx in range(west_z.size()):
+		_build_coastal_house_with_door(Vector3(-71.5, 0.22, west_z[idx]), PI * 0.5, idx)
+		_build_palm_tree(Vector3(-62.2, 0.22, west_z[idx] + 10.5))
+
+	for idx in range(west_z.size()):
+		_build_coastal_house_with_door(Vector3(123.5, 0.22, west_z[idx]), -PI * 0.5, idx + 2)
+		_build_palm_tree(Vector3(114.2, 0.22, west_z[idx] - 10.5))
+
+	var north_x := [-38.0, -12.0, 14.0, 40.0, 66.0, 92.0]
+	for idx in range(north_x.size()):
+		_build_coastal_house_with_door(Vector3(north_x[idx], 0.22, -71.5), 0.0, idx + 4)
+		_build_palm_tree(Vector3(north_x[idx] + 10.5, 0.22, -62.2))
+
+	# Free Godot AssetLib #2123 (KayKit City Builder) 3D Traffic Lights on avenue corners!
+	for rx in road_coords:
+		for rz in road_coords:
+			var tl := GameManager.load_glb_runtime("res://assets/models/godot_free/kk_trafficlight_A.glb", 4.6, "y", true)
+			if tl != null:
+				tl.position = Vector3(rx + ROAD_WIDTH * 0.5 + 0.85, 0.22, rz + ROAD_WIDTH * 0.5 + 0.85)
+				tl.rotation.y = PI
+				add_child(tl)
+
+func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) -> void:
+	var h_root := StaticBody3D.new()
+	h_root.position = pos
+	h_root.rotation.y = yaw
+	add_child(h_root)
+
+	var palette := [
+		Color(0.96, 0.88, 0.78),
+		Color(0.84, 0.93, 0.90),
+		Color(0.96, 0.82, 0.78),
+		Color(0.93, 0.92, 0.86),
+		Color(0.82, 0.89, 0.96),
+		Color(0.96, 0.86, 0.72),
+	]
+	var wall_col: Color = palette[color_idx % palette.size()]
+
+	var wall_mat := StandardMaterial3D.new()
+	var pl_tex := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_diff.jpg")
+	var pl_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_nor.jpg")
+	var pl_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_rough.jpg")
+	if pl_tex:
+		wall_mat.albedo_texture = pl_tex
+		wall_mat.uv1_triplanar = true
+		wall_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	if pl_nrm:
+		wall_mat.normal_enabled = true
+		wall_mat.normal_texture = pl_nrm
+		wall_mat.normal_scale = 0.85
+	if pl_rgh:
+		wall_mat.roughness_texture = pl_rgh
+	wall_mat.albedo_color = wall_col
+	wall_mat.roughness = 0.74
+
+	var roof_mat := StandardMaterial3D.new()
+	var rf_tex := GameManager.load_texture_runtime("res://assets/textures/ph_roof_diff.jpg")
+	var rf_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_roof_nor.jpg")
+	var rf_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_roof_rough.jpg")
+	if rf_tex:
+		roof_mat.albedo_texture = rf_tex
+		roof_mat.uv1_triplanar = true
+		roof_mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
+		roof_mat.albedo_color = Color(0.88, 0.56, 0.44)
+	else:
+		roof_mat.albedo_color = Color(0.74, 0.34, 0.22)
+	if rf_nrm:
+		roof_mat.normal_enabled = true
+		roof_mat.normal_texture = rf_nrm
+		roof_mat.normal_scale = 1.0
+	if rf_rgh:
+		roof_mat.roughness_texture = rf_rgh
+	roof_mat.roughness = 0.78
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.95, 0.94, 0.92)
+	trim_mat.roughness = 0.48
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.08, 0.18, 0.28)
+	glass_mat.metallic = 0.88
+	glass_mat.roughness = 0.08
+
+	var w := 14.5
+	var d := 11.5
+	var is_two := (color_idx % 2 == 0)
+	var h := 6.6 if is_two else 4.5
+
+	# Main coastal villa body
+	var main_m := MeshInstance3D.new()
+	var mbm := BoxMesh.new()
+	mbm.size = Vector3(w, h, d)
+	main_m.mesh = mbm
+	main_m.position = Vector3(0.0, h * 0.5, 0.0)
+	main_m.material_override = wall_mat
+	h_root.add_child(main_m)
+
+	# Stepped terracotta hip roof
+	var roof1 := MeshInstance3D.new()
+	var rbm1 := BoxMesh.new()
+	rbm1.size = Vector3(w + 1.4, 0.55, d + 1.4)
+	roof1.mesh = rbm1
+	roof1.position = Vector3(0.0, h + 0.28, 0.0)
+	roof1.material_override = roof_mat
+	h_root.add_child(roof1)
+
+	var roof2 := MeshInstance3D.new()
+	var rbm2 := BoxMesh.new()
+	rbm2.size = Vector3(w * 0.74, 0.95, d * 0.72)
+	roof2.mesh = rbm2
+	roof2.position = Vector3(0.0, h + 0.92, 0.0)
+	roof2.material_override = roof_mat
+	h_root.add_child(roof2)
+
+	# Front entry porch step, white columns, canopy, and REAL 3D Photogrammetry Wooden Front Door!
+	var step_m := MeshInstance3D.new()
+	var sbm := BoxMesh.new()
+	sbm.size = Vector3(3.4, 0.22, 1.8)
+	step_m.mesh = sbm
+	step_m.position = Vector3(0.0, 0.11, d * 0.5 + 0.85)
+	step_m.material_override = trim_mat
+	h_root.add_child(step_m)
+
+	var canopy := MeshInstance3D.new()
+	var cbm := BoxMesh.new()
+	cbm.size = Vector3(3.6, 0.22, 1.9)
+	canopy.mesh = cbm
+	canopy.position = Vector3(0.0, 2.95, d * 0.5 + 0.90)
+	canopy.material_override = roof_mat
+	h_root.add_child(canopy)
+
+	for px in [-1.45, 1.45]:
+		var col_p := MeshInstance3D.new()
+		var pcm := CylinderMesh.new()
+		pcm.top_radius = 0.10
+		pcm.bottom_radius = 0.11
+		pcm.height = 2.75
+		col_p.mesh = pcm
+		col_p.position = Vector3(px, 1.48, d * 0.5 + 1.55)
+		col_p.material_override = trim_mat
+		h_root.add_child(col_p)
+
+	var door_frame := MeshInstance3D.new()
+	var dfm := BoxMesh.new()
+	dfm.size = Vector3(1.65, 2.65, 0.16)
+	door_frame.mesh = dfm
+	door_frame.position = Vector3(0.0, 1.42, d * 0.5 + 0.05)
+	door_frame.material_override = trim_mat
+	h_root.add_child(door_frame)
+
+	var glb_door := GameManager.load_glb_runtime("res://assets/models/godot_free/wooden_entry_door.glb", 2.42, "y", true)
+	if glb_door != null:
+		glb_door.position = Vector3(0.0, 0.22, d * 0.5 + 0.14)
+		h_root.add_child(glb_door)
+
+	# Framed glass windows flanking the front door (+ upper floor windows on 2-story houses)
+	var win_ys := [1.65, 4.45] if is_two else [1.65]
+	for wy in win_ys:
+		for wx in [-4.3, 4.3]:
+			var wframe := MeshInstance3D.new()
+			var wfm := BoxMesh.new()
+			wfm.size = Vector3(2.45, 1.55, 0.12)
+			wframe.mesh = wfm
+			wframe.position = Vector3(wx, wy, d * 0.5 + 0.04)
+			wframe.material_override = trim_mat
+			h_root.add_child(wframe)
+
+			var wglass := MeshInstance3D.new()
+			var wgm := BoxMesh.new()
+			wgm.size = Vector3(2.15, 1.28, 0.16)
+			wglass.mesh = wgm
+			wglass.position = Vector3(wx, wy, d * 0.5 + 0.06)
+			wglass.material_override = glass_mat
+			h_root.add_child(wglass)
+
+	for fx in [-2.6, 2.6]:
+		var pbox := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.35, "max_xz", true)
+		if pbox != null:
+			pbox.position = Vector3(fx, 0.0, d * 0.5 + 0.85)
+			h_root.add_child(pbox)
+
+	var hcol := CollisionShape3D.new()
+	var hsh := BoxShape3D.new()
+	hsh.size = Vector3(w, h + 1.2, d)
+	hcol.shape = hsh
+	hcol.position = Vector3(0.0, (h + 1.2) * 0.5, 0.0)
+	h_root.add_child(hcol)
+
 func _build_ocean_beach() -> void:
 	# 1. Wide Lush Grassy Coastal Park Strip with solid ground collision (zero sinking!)
 	var park_body := StaticBody3D.new()
 	var park_lawn := MeshInstance3D.new()
 	var plm := BoxMesh.new()
-	plm.size = Vector3(360.0, 0.24, 24.0)
+	plm.size = Vector3(220.0, 0.24, 24.0)
 	park_lawn.mesh = plm
 	park_lawn.position = Vector3(26.0, 0.10, 122.0)
 	var gmat := StandardMaterial3D.new()
@@ -1176,7 +1443,7 @@ func _build_ocean_beach() -> void:
 	var prom_body := StaticBody3D.new()
 	var prom := MeshInstance3D.new()
 	var prm := BoxMesh.new()
-	prm.size = Vector3(360.0, 0.26, 8.5)
+	prm.size = Vector3(220.0, 0.26, 8.5)
 	prom.mesh = prm
 	prom.position = Vector3(26.0, 0.11, 138.0)
 	var pmat := StandardMaterial3D.new()
@@ -1208,9 +1475,9 @@ func _build_ocean_beach() -> void:
 	var sand_body := StaticBody3D.new()
 	var sand := MeshInstance3D.new()
 	var sm := BoxMesh.new()
-	sm.size = Vector3(440.0, 0.4, 90.0)
+	sm.size = Vector3(220.0, 0.4, 84.0)
 	sand.mesh = sm
-	sand.position = Vector3(26.0, -0.15, 186.0)
+	sand.position = Vector3(26.0, -0.15, 183.0)
 	var smat := StandardMaterial3D.new()
 	var sand_tex := GameManager.load_texture_runtime("res://assets/textures/ph_beach_sand_diff.jpg")
 	if sand_tex == null:
@@ -1243,22 +1510,22 @@ func _build_ocean_beach() -> void:
 	sand_body.add_child(scol)
 	add_child(sand_body)
 
-	# 4. AAA Real-Time Animated Fresnel 3D Ocean Water Shader (waves, sunlight sparkles, turquoise-to-deep-blue Fresnel, shoreline foam!)
+	# 4. Seamless 360° Flowing Marina Island Ocean Water (Godot AssetLib Boujie Water Shader textures + 2D Island Shoreline Surf!)
 	var ocean := MeshInstance3D.new()
 	var om := PlaneMesh.new()
-	om.size = Vector2(720.0, 280.0)
-	om.subdivide_width = 96
-	om.subdivide_depth = 96
+	om.size = Vector2(2400.0, 2400.0)
+	om.subdivide_width = 160
+	om.subdivide_depth = 160
 	ocean.mesh = om
-	ocean.position = Vector3(26.0, -0.02, 355.0)
+	ocean.position = Vector3(26.0, -0.16, 70.0)
 	var water_shader := Shader.new()
 	water_shader.code = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 
-uniform vec3 shallow_col : source_color = vec3(0.06, 0.62, 0.68);
-uniform vec3 deep_col : source_color = vec3(0.02, 0.18, 0.36);
-uniform vec3 foam_col : source_color = vec3(0.94, 0.97, 0.99);
+uniform vec3 shallow_col : source_color = vec3(0.05, 0.58, 0.68);
+uniform vec3 deep_col : source_color = vec3(0.02, 0.19, 0.40);
+uniform vec3 foam_col : source_color = vec3(0.93, 0.97, 0.99);
 uniform sampler2D boujie_foam_tex : source_color;
 uniform bool has_boujie_foam = false;
 
@@ -1286,48 +1553,51 @@ float noise2(vec2 p) {
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float t = TIME;
-	float w1 = sin(wp.x * 0.14 + t * 1.35) * cos(wp.z * 0.18 + t * 1.1) * 0.28;
-	float w2 = sin(wp.z * 0.35 - t * 2.1 + wp.x * 0.08) * 0.14;
-	float w3 = cos(wp.x * 0.42 - t * 1.7 - wp.z * 0.25) * 0.08;
-	float shore = clamp((wp.z - 216.0) / 36.0, 0.0, 1.0);
-	float h = (w1 + w2 + w3) * (0.25 + 0.75 * shore);
+	// 2D signed distance outside Marina Land island rectangle: x in [-84..136], z in [-84..225]
+	vec2 q = abs(wp.xz - vec2(26.0, 70.5)) - vec2(110.0, 154.5);
+	float d_island = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+
+	float w1 = sin(wp.x * 0.14 + t * 1.45) * cos(wp.z * 0.16 + t * 1.2) * 0.24;
+	float w2 = sin(wp.z * 0.32 - t * 2.15 + wp.x * 0.09) * 0.13;
+	float w3 = cos(wp.x * 0.38 - t * 1.75 - wp.z * 0.24) * 0.08;
+	float shore_amp = clamp(d_island / 26.0, 0.0, 1.0);
+	float h = (w1 + w2 + w3) * (0.20 + 0.80 * shore_amp) * step(-2.0, d_island);
 	VERTEX.y += h;
 	v_wave_h = h;
-	v_shore_dist = wp.z - 215.0;
+	v_shore_dist = d_island;
 	v_world_pos = wp;
 }
 
 void fragment() {
 	float t = TIME;
-	vec2 uv1 = v_world_pos.xz * 0.18 + vec2(t * 0.22, -t * 0.32);
-	vec2 uv2 = v_world_pos.xz * 0.38 + vec2(-t * 0.18, -t * 0.26);
+	vec2 uv1 = v_world_pos.xz * 0.16 + vec2(t * 0.28, -t * 0.34);
+	vec2 uv2 = v_world_pos.xz * 0.36 + vec2(-t * 0.22, -t * 0.28);
 	float n1 = noise2(uv1);
 	float n2 = noise2(uv2);
-	float n3 = noise2(v_world_pos.xz * 0.95 + vec2(t * 0.35, -t * 0.42));
+	float n3 = noise2(v_world_pos.xz * 0.90 + vec2(t * 0.36, -t * 0.44));
 
-	// Analytical micro-wave normal perturbation for realistic sparkling sunlight reflections!
 	float eps = 0.08;
 	float nx = (noise2(uv1 + vec2(eps, 0.0)) - n1) + (noise2(uv2 + vec2(eps, 0.0)) - n2) * 0.65;
 	float nz = (noise2(uv1 + vec2(0.0, eps)) - n1) + (noise2(uv2 + vec2(0.0, eps)) - n2) * 0.65;
-	NORMAL_MAP = normalize(vec3(nx * 2.2 + 0.5, nz * 2.2 + 0.5, 1.0));
-	NORMAL_MAP_DEPTH = 0.85;
+	NORMAL_MAP = normalize(vec3(nx * 2.3 + 0.5, nz * 2.3 + 0.5, 1.0));
+	NORMAL_MAP_DEPTH = 0.88;
 
-	// Physically-based Fresnel & coastal depth gradient (turquoise shallows -> deep ocean blue)
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
-	float depth_t = clamp(v_shore_dist / 58.0, 0.0, 1.0);
+	float depth_t = clamp(max(v_shore_dist, 0.0) / 56.0, 0.0, 1.0);
 	vec3 water_col = mix(shallow_col, deep_col, depth_t);
-	water_col = mix(water_col, vec3(0.74, 0.88, 0.96), fresnel * 0.58);
+	water_col = mix(water_col, vec3(0.56, 0.78, 0.94), fresnel * 0.42);
 
-	// Rolling white surf foam lines along the shoreline + subtle wave-crest seafoam
-	float surf_wave = sin(v_shore_dist * 0.55 - t * 2.4 + n1 * 2.5);
-	float foam_lace = has_boujie_foam ? texture(boujie_foam_tex, v_world_pos.xz * 0.12 + vec2(0.0, -t * 0.18)).r : n3;
-	float shore_foam = smoothstep(15.0, 0.0, v_shore_dist) * smoothstep(0.15, 0.72, surf_wave + foam_lace * 0.55);
-	float edge_foam = smoothstep(3.8, 0.0, v_shore_dist) * (0.55 + 0.45 * foam_lace);
-	float crest_foam = smoothstep(0.22, 0.42, v_wave_h + foam_lace * 0.15) * 0.38;
-	float foam = clamp(shore_foam + edge_foam + crest_foam, 0.0, 1.0);
+	// Shoreline surf foam ONLY in the 0..14m band around the 4 island coastlines (never floods open water white!)
+	float valid_shore = smoothstep(-1.5, 0.4, v_shore_dist);
+	float surf_wave = sin(v_shore_dist * 0.58 - t * 2.5 + n1 * 2.4);
+	float foam_lace = has_boujie_foam ? texture(boujie_foam_tex, v_world_pos.xz * 0.10 + vec2(t * 0.08, -t * 0.20)).r : n3;
+	float shore_foam = valid_shore * smoothstep(14.0, 0.5, v_shore_dist) * smoothstep(0.22, 0.76, surf_wave + foam_lace * 0.50);
+	float edge_foam = valid_shore * smoothstep(3.2, 0.0, abs(v_shore_dist)) * (0.50 + 0.50 * foam_lace);
+	float crest_foam = smoothstep(0.26, 0.44, v_wave_h + foam_lace * 0.12) * 0.30;
+	float foam = clamp(shore_foam + edge_foam + crest_foam, 0.0, 0.92);
 
 	ALBEDO = mix(water_col, foam_col, foam);
-	ROUGHNESS = mix(0.045, 0.55, foam);
+	ROUGHNESS = mix(0.045, 0.52, foam);
 	METALLIC = mix(0.18, 0.0, foam);
 	SPECULAR = 0.95;
 }
@@ -1341,33 +1611,11 @@ void fragment() {
 	ocean.material_override = wmat
 	add_child(ocean)
 
-	# 4b. Full 360° Surrounding Marina Island Ocean Basin (eliminates empty grey horizon void in every direction!)
-	var surround_ocean := MeshInstance3D.new()
-	var som := PlaneMesh.new()
-	som.size = Vector2(2200.0, 2200.0)
-	som.subdivide_width = 48
-	som.subdivide_depth = 48
-	surround_ocean.mesh = som
-	surround_ocean.position = Vector3(26.0, -0.45, 45.0)
-	surround_ocean.material_override = wmat
-	add_child(surround_ocean)
-
-	# 4c. Real CC0 Photogrammetry Coastal Sea Cliffs & Rocky Headlands framing Marina Land!
-	for cliff_cfg in [
-		[Vector3(-148.0, -0.5, 205.0), 0.4, 46.0],
-		[Vector3(198.0, -0.5, 205.0), -0.5, 46.0],
-		[Vector3(-152.0, -0.5, -95.0), 1.1, 42.0],
-		[Vector3(204.0, -0.5, -95.0), -1.1, 42.0],
-	]:
-		var cliff := GameManager.load_glb_runtime("res://assets/models/godot_free/coastal_cliff_01.glb", cliff_cfg[2], "max_xz", true)
-		if cliff != null:
-			cliff.position = cliff_cfg[0]
-			cliff.rotation.y = cliff_cfg[1]
-			add_child(cliff)
-	for rx_pos in [-92.0, -58.0, 108.0, 144.0]:
+	# Natural low coastal shoreline boulders at the two corners of Ocean Beach (no floating cliff slabs!)
+	for rx_pos in [-78.0, 130.0]:
 		var crock := GameManager.load_glb_runtime("res://assets/models/godot_free/coast_rocks_01.glb", 14.0, "max_xz", true)
 		if crock != null:
-			crock.position = Vector3(rx_pos, -0.25, 218.0)
+			crock.position = Vector3(rx_pos, -0.35, 222.0)
 			crock.rotation.y = rx_pos * 0.1
 			add_child(crock)
 
@@ -1445,9 +1693,9 @@ void fragment() {
 	# Wet-sand shoreline strip where the Fresnel waves roll in
 	var wet_sand := MeshInstance3D.new()
 	var wsm := BoxMesh.new()
-	wsm.size = Vector3(440.0, 0.04, 14.0)
+	wsm.size = Vector3(220.0, 0.04, 10.0)
 	wet_sand.mesh = wsm
-	wet_sand.position = Vector3(26.0, 0.04, 224.0)
+	wet_sand.position = Vector3(26.0, 0.04, 222.0)
 	var wsmat := StandardMaterial3D.new()
 	wsmat.albedo_color = Color(0.62, 0.52, 0.38)
 	wsmat.roughness = 0.24
