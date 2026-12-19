@@ -546,12 +546,17 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	if shade_tree != null:
 		shade_tree.position = Vector3(center.x, 0.22, center.z)
 		add_child(shade_tree)
-	# Lush central & side mini-gardens filling the bare grey courtyards between the pastel bungalows!
+	# Lush central & side mini-gardens filling the bare grey courtyards & outer edges around the pastel bungalows!
 	_build_mini_garden(center + Vector3(0.0, 0.22, 0.0), Vector2(6.0, 6.0), true, true)
 	_build_mini_garden(center + Vector3(0.0, 0.22, 9.2), Vector2(4.2, 8.0), true, false)
 	_build_mini_garden(center + Vector3(0.0, 0.22, -9.2), Vector2(4.2, 8.0), true, false)
 	_build_mini_garden(center + Vector3(-9.2, 0.22, 0.0), Vector2(8.0, 4.2), true, false)
 	_build_mini_garden(center + Vector3(9.2, 0.22, 0.0), Vector2(8.0, 4.2), true, false)
+	# Manicured perimeter lawn & flowerbed strips framing each bungalow's outer walls (clear of sidewalk props!)
+	for sgn_x: float in [-1.0, 1.0]:
+		for sgn_z: float in [-1.0, 1.0]:
+			_build_mini_garden(center + Vector3(sgn_x * 15.8, 0.22, sgn_z * 8.8), Vector2(1.8, 7.2), true, false)
+			_build_mini_garden(center + Vector3(sgn_x * 9.2, 0.22, sgn_z * 15.8), Vector2(7.2, 1.8), true, false)
 	for hpos in [Vector2(-15.5, 0.0), Vector2(15.5, 0.0), Vector2(-5.2, -15.5), Vector2(-5.2, 15.5)]:
 		var planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.6, "max_xz", true)
 		if planter != null:
@@ -571,9 +576,16 @@ func _build_plaza_shops_and_life(center: Vector3, shop_l: String, wall_l: Color,
 	# Fill the huge open concrete corners flanking every Art Deco beachfront hotel with cozy pastel shops, cafes & lush mini-gardens!
 	_build_coastal_shop(center + Vector3(-11.8, 0.22, 7.6), shop_l, wall_l, neon_l)
 	_build_coastal_shop(center + Vector3(11.8, 0.22, 7.6), shop_r, wall_r, neon_r)
-	# Lush bordered greenery mini-gardens filling the bare grey rear corners behind every pink beachfront hotel!
+	# Lush bordered greenery mini-gardens filling the bare grey rear corners & side strips around every pink hotel!
 	_build_mini_garden(center + Vector3(-11.2, 0.22, -10.8), Vector2(9.2, 9.6), true, true)
 	_build_mini_garden(center + Vector3(11.2, 0.22, -10.8), Vector2(9.2, 9.6), true, true)
+	_build_mini_garden(center + Vector3(0.0, 0.22, -12.6), Vector2(9.2, 5.4), true, false)
+	_build_mini_garden(center + Vector3(-6.2, 0.22, -1.0), Vector2(2.0, 6.0), true, false)
+	_build_mini_garden(center + Vector3(6.2, 0.22, -1.0), Vector2(2.0, 6.0), true, false)
+	_build_mini_garden(center + Vector3(-15.9, 0.22, -1.0), Vector2(2.0, 6.2), true, false)
+	_build_mini_garden(center + Vector3(15.9, 0.22, -1.0), Vector2(2.0, 6.2), true, false)
+	_build_mini_garden(center + Vector3(-12.2, 0.22, 14.3), Vector2(6.4, 2.0), true, false)
+	_build_mini_garden(center + Vector3(12.2, 0.22, 14.3), Vector2(6.4, 2.0), true, false)
 	# Extra outdoor patio cafe sets cleanly on the mid-plaza walkways (clear of gardens & shop planters!)
 	for p_off in [Vector3(-11.8, 0.22, -1.0), Vector3(11.8, 0.22, -1.0), Vector3(-6.2, 0.22, 13.8), Vector3(6.2, 0.22, 13.8)]:
 		var patio_set := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.75, "max_xz", true)
@@ -658,52 +670,57 @@ func _build_mini_garden(pos: Vector3, size_xz: Vector2, with_flowers: bool, with
 		cm2.material_override = curb_mat
 		g_root.add_child(cm2)
 
-	# Stepping stones along the longest axis
-	var step_mesh := CylinderMesh.new()
-	step_mesh.top_radius = 0.34
-	step_mesh.bottom_radius = 0.38
-	step_mesh.height = 0.05
-	var along_x := gw >= gd
-	var span: float = (gw if along_x else gd) - 2.2
-	var step_count := maxi(2, int(span / 1.45))
-	for si in range(step_count):
-		var t: float = -0.5 + (float(si) + 0.5) / float(step_count)
-		var st := MeshInstance3D.new()
-		st.mesh = step_mesh
-		st.material_override = stone_mat
-		var wobble := sin(float(si) * 2.1) * 0.28
-		st.position = Vector3(t * span if along_x else wobble, lawn_h + 0.025, wobble if along_x else t * span)
-		g_root.add_child(st)
+	# Stepping stones along the longest axis (only on wide garden beds, skip narrow lawn strips)
+	var is_narrow := minf(gw, gd) < 2.8
+	if not is_narrow:
+		var step_mesh := CylinderMesh.new()
+		step_mesh.top_radius = 0.34
+		step_mesh.bottom_radius = 0.38
+		step_mesh.height = 0.05
+		var along_x := gw >= gd
+		var span: float = (gw if along_x else gd) - 2.2
+		var step_count := maxi(2, int(span / 1.45))
+		for si in range(step_count):
+			var t: float = -0.5 + (float(si) + 0.5) / float(step_count)
+			var st := MeshInstance3D.new()
+			st.mesh = step_mesh
+			st.material_override = stone_mat
+			var wobble := sin(float(si) * 2.1) * 0.28
+			st.position = Vector3(t * span if along_x else wobble, lawn_h + 0.025, wobble if along_x else t * span)
+			g_root.add_child(st)
 
 	# Layered greenery: bushes, ferns, potted accents & natural rocks tucked inside the lawn
-	var bush_spots := [
-		Vector3(-gw * 0.32, lawn_h, -gd * 0.30),
-		Vector3(gw * 0.30, lawn_h, gd * 0.28),
-	]
-	if gw >= 6.0 and gd >= 6.0:
-		bush_spots.append(Vector3(gw * 0.28, lawn_h, -gd * 0.30))
-		bush_spots.append(Vector3(-gw * 0.30, lawn_h, gd * 0.28))
+	var bush_spots: Array[Vector3] = []
+	if is_narrow:
+		bush_spots.append(Vector3(0.0, lawn_h, 0.0))
+	else:
+		bush_spots.append(Vector3(-gw * 0.32, lawn_h, -gd * 0.30))
+		bush_spots.append(Vector3(gw * 0.30, lawn_h, gd * 0.28))
+		if gw >= 6.0 and gd >= 6.0:
+			bush_spots.append(Vector3(gw * 0.28, lawn_h, -gd * 0.30))
+			bush_spots.append(Vector3(-gw * 0.30, lawn_h, gd * 0.28))
 	for bp: Vector3 in bush_spots:
-		var b_node := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", _rng.randf_range(1.45, 2.05), "y", true)
+		var b_node := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", _rng.randf_range(1.20 if is_narrow else 1.45, 1.55 if is_narrow else 2.05), "y", true)
 		if b_node != null:
 			b_node.position = bp
 			b_node.rotation.y = _rng.randf_range(0.0, TAU)
 			g_root.add_child(b_node)
 
-	var fern_count := clampi(int((gw * gd) / 9.0), 3, 9)
+	var fern_count := clampi(int((gw * gd) / (6.0 if is_narrow else 9.0)), 2, 9)
 	for fi in range(fern_count):
-		var fx := _rng.randf_range(-gw * 0.38, gw * 0.38)
-		var fz := _rng.randf_range(-gd * 0.38, gd * 0.38)
-		var f_node := GameManager.load_glb_runtime("res://assets/models/godot_free/fern_02.glb", _rng.randf_range(0.75, 1.15), "y", true)
+		var fx := _rng.randf_range(-gw * 0.36, gw * 0.36)
+		var fz := _rng.randf_range(-gd * 0.36, gd * 0.36)
+		var f_node := GameManager.load_glb_runtime("res://assets/models/godot_free/fern_02.glb", _rng.randf_range(0.68, 1.05), "y", true)
 		if f_node != null:
 			f_node.position = Vector3(fx, lawn_h, fz)
 			f_node.rotation.y = _rng.randf_range(0.0, TAU)
 			g_root.add_child(f_node)
 
-	var rock := GameManager.load_glb_runtime("res://assets/models/godot_free/coast_rocks_01.glb", 0.95, "max_xz", true)
-	if rock != null:
-		rock.position = Vector3(-gw * 0.24, lawn_h - 0.05, gd * 0.24)
-		g_root.add_child(rock)
+	if not is_narrow:
+		var rock := GameManager.load_glb_runtime("res://assets/models/godot_free/coast_rocks_01.glb", 0.95, "max_xz", true)
+		if rock != null:
+			rock.position = Vector3(-gw * 0.24, lawn_h - 0.05, gd * 0.24)
+			g_root.add_child(rock)
 
 	# Vibrant tropical garden flower mounds (hibiscus, bougainvillea, marigold, jasmine!)
 	if with_flowers:
@@ -1280,6 +1297,13 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	b_root.position = Vector3(center.x, 0.22, center.z)
 	add_child(b_root)
 
+	# Wrap every enterable building (Hotel, Cafe, Garage) in lush side, rear & doorway-flanking grass gardens!
+	_build_mini_garden(center + Vector3(-13.2, 0.22, 0.0), Vector2(6.0, 13.4), true, true)
+	_build_mini_garden(center + Vector3(13.2, 0.22, 0.0), Vector2(6.0, 13.4), true, true)
+	_build_mini_garden(center + Vector3(0.0, 0.22, -12.4), Vector2(16.0, 5.2), true, false)
+	_build_mini_garden(center + Vector3(-6.8, 0.22, 11.6), Vector2(6.6, 3.4), true, false)
+	_build_mini_garden(center + Vector3(6.8, 0.22, 11.6), Vector2(6.6, 3.4), true, false)
+
 	var w := 18.0
 	var d := 16.0
 	var h := 6.2
@@ -1771,6 +1795,13 @@ func _build_urban_apartment_block(center: Vector3) -> void:
 		if tree_u != null:
 			tree_u.position = Vector3(center.x + sx, 0.22, center.z)
 			add_child(tree_u)
+	# Lush grass boulevard, inner courtyard dividers & outer backyard flowerbed strips around all 4 coastal villas!
+	_build_mini_garden(center + Vector3(0.0, 0.22, 0.0), Vector2(24.0, 3.6), true, true)
+	_build_mini_garden(center + Vector3(0.0, 0.22, -8.5), Vector2(2.4, 8.8), true, false)
+	_build_mini_garden(center + Vector3(0.0, 0.22, 8.5), Vector2(2.4, 8.8), true, false)
+	for vx: float in [-9.0, 9.0]:
+		_build_mini_garden(center + Vector3(vx, 0.22, -15.6), Vector2(8.0, 1.9), true, false)
+		_build_mini_garden(center + Vector3(vx, 0.22, 15.6), Vector2(8.0, 1.9), true, false)
 
 func _build_vice_bungalow(base_pos: Vector3) -> void:
 	var body := StaticBody3D.new()
