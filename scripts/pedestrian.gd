@@ -5,8 +5,11 @@ static var _next_style_idx: int = 0
 
 var is_police: bool = false
 var is_female: bool = false
-var work_role: String = "" # "", "receptionist", "barista", "mechanic", "dancer", "fighter", "volleyball", "couple"
+var forced_gender: String = "" # "", "female", "male"
+var is_beach_npc: bool = false
+var work_role: String = "" # "", "receptionist", "barista", "mechanic", "dancer", "fighter", "volleyball", "couple", "chat"
 var work_anchor: Vector3 = Vector3.ZERO
+var chat_face_pos: Vector3 = Vector3.ZERO
 var fight_opponent: Node3D = null
 var _fight_phase: float = 0.0
 var _fight_recoil: float = 0.0
@@ -14,6 +17,9 @@ var _fight_sfx_cd: float = 0.0
 var volleyball_side: float = -1.0
 var volleyball_hit_phase: float = 0.0
 var volleyball_court_center: Vector3 = Vector3.ZERO
+var volleyball_action: float = 0.0
+var volleyball_hit_style: int = 0 # 0 = two-handed bump/dig, 1 = jump overhead set/spike
+var _pause_timer: float = 0.0
 var hand_partner: Node3D = null
 var hand_side: float = 0.0 # +1.0 = partner on right, -1.0 = partner on left
 var couple_leader: bool = false
@@ -102,6 +108,11 @@ func _build_visuals() -> void:
 	add_child(body_root)
 
 	# 4 verified rigged humanoid bases + unique per-NPC outfit/hair/skin/shoe/scale styling so NO TWO NPCs look alike!
+	var female_pool := [
+		"res://assets/models/characters/avatar_1.glb",
+		"res://assets/models/characters/avatar_3.glb",
+		"res://assets/models/characters/avatar_6.glb",
+	]
 	var model_pool := [
 		["res://assets/models/characters/avatar_1.glb", true],
 		["res://assets/models/characters/avatar_3.glb", true],
@@ -110,9 +121,17 @@ func _build_visuals() -> void:
 	]
 	var style_idx := _next_style_idx
 	_next_style_idx += 1
-	var entry: Array = model_pool[style_idx % model_pool.size()]
-	var mpath: String = entry[0]
-	is_female = bool(entry[1])
+	var mpath := ""
+	if forced_gender == "female":
+		mpath = female_pool[style_idx % female_pool.size()]
+		is_female = true
+	elif forced_gender == "male":
+		mpath = "res://assets/models/characters/citizen.glb"
+		is_female = false
+	else:
+		var entry: Array = model_pool[style_idx % model_pool.size()]
+		mpath = entry[0]
+		is_female = bool(entry[1])
 	var height_scale := 0.94 + float((style_idx * 7) % 13) * 0.011
 	var glb_ped: Node3D = GameManager.load_glb_runtime(mpath, height_scale, "y", false)
 	if glb_ped == null:
@@ -122,26 +141,28 @@ func _build_visuals() -> void:
 		_apply_unique_npc_style(glb_ped, style_idx)
 	_gait_phase = randf_range(0.0, TAU)
 
-	_stroll_speed = randf_range(1.12, 1.38)
-	_life_timer = randf_range(5.0, 12.0)
+	_stroll_speed = randf_range(0.86, 1.48) if is_beach_npc else randf_range(1.02, 1.52)
+	_life_timer = randf_range(4.0, 10.0)
 	if is_female:
+		# Strictly FEMALE names & FEMALE Edge TTS voices (dlg_1, dlg_3, dlg_5, dlg_7, dlg_9, dlg_11)!
 		var f_lines := [
-			["Elena", "Nothing beats a sunny morning on Ocean Beach! The water looks like pure turquoise glass today.", "res://assets/audio/dialogues/dlg_1.mp3"],
+			["Elena", "Nothing beats a sunny evening on Ocean Beach! The water looks like pure turquoise glass today.", "res://assets/audio/dialogues/dlg_1.mp3"],
 			["Sofia", "Love your suit and hat! Very classic Vice Coast style. You staying at the Ocean View Hotel?", "res://assets/audio/dialogues/dlg_3.mp3"],
 			["Maya", "Hey! They are running the Ocean Drive coastal street race today. Press M if you think your ride is fast enough!", "res://assets/audio/dialogues/dlg_5.mp3"],
 			["Chloe", "If you need a break, walk right inside Vice Coast Cafe. Their iced espresso will wake you right up!", "res://assets/audio/dialogues/dlg_7.mp3"],
+			["Ava", "Look at the waves rolling onto the sand today! Everybody is heading down to the boardwalk and lifeguard tower.", "res://assets/audio/dialogues/dlg_11.mp3"],
 		]
 		var fl: Array = f_lines[randi() % f_lines.size()]
 		citizen_name = fl[0]
 		dialogue_text = fl[1]
 		dialogue_mp3 = fl[2]
 	else:
+		# Strictly MALE names & MALE Edge TTS voices (dlg_0, dlg_2, dlg_4, dlg_6, dlg_8, dlg_10)!
 		var m_lines := [
 			["Marcus", "Yo, check out that red Ferrari parked on Ocean Drive! If I had that kind of cash, I would never leave the beach.", "res://assets/audio/dialogues/dlg_0.mp3"],
 			["Devon", "Careful crossing the boulevard, man. People in those Lamborghinis and Porsches drive like they own Vice Coast.", "res://assets/audio/dialogues/dlg_2.mp3"],
 			["Carlos", "I just walked past Deacon Hotel and the Colony. Those pastel Art Deco balconies look straight out of a postcard.", "res://assets/audio/dialogues/dlg_4.mp3"],
 			["Eric", "Palm trees swaying, warm ocean breeze, zero stress. Best decision I ever made was moving down to Vice Coast.", "res://assets/audio/dialogues/dlg_6.mp3"],
-			["Mateo", "Look at the waves rolling onto the sand today! Everybody is heading down to the boardwalk and lifeguard tower.", "res://assets/audio/dialogues/dlg_11.mp3"],
 		]
 		var ml: Array = m_lines[randi() % m_lines.size()]
 		citizen_name = ml[0]
@@ -162,37 +183,77 @@ func _build_visuals() -> void:
 		_collect_face_morph_meshes(glb_ped)
 		_blink_timer = randf_range(0.6, 4.2)
 
-		# Realistic active worker & street roles with upgraded Edge TTS voice lines!
+		# Realistic active worker & street roles with STRICTLY GENDER-MATCHED Edge TTS voice lines!
 		if work_role == "receptionist":
-			citizen_name = "Roger (Hotel Concierge)"
-			dialogue_text = "Welcome to Ocean View Hotel, sir! Step right up to the front desk anytime you want to rest and recharge."
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_8.mp3"
+			if is_female:
+				citizen_name = "Elena (Hotel Concierge)"
+				dialogue_text = "Love your suit and hat! Very classic Vice Coast style. You staying at the Ocean View Hotel?"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_3.mp3"
+			else:
+				citizen_name = "Roger (Hotel Concierge)"
+				dialogue_text = "Welcome to Ocean View Hotel, sir! Step right up to the front desk anytime you want to rest and recharge."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_8.mp3"
 		elif work_role == "barista":
-			citizen_name = "Michelle (Coffee Barista)"
-			dialogue_text = "Morning! Fresh Vice Coast espresso and Cuban coffee right here at the counter. Step inside and grab a cup!"
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_9.mp3"
+			if is_female:
+				citizen_name = "Michelle (Coffee Barista)"
+				dialogue_text = "Morning! Fresh Vice Coast espresso and Cuban coffee right here at the counter. Step inside and grab a cup!"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_9.mp3"
+			else:
+				citizen_name = "Eric (Coffee Barista)"
+				dialogue_text = "Palm trees swaying, warm ocean breeze, zero stress. Best decision I ever made was moving down to Vice Coast."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_6.mp3"
 		elif work_role == "mechanic":
-			citizen_name = "Chris (Exotic Auto Specialist)"
-			dialogue_text = "Just finished tuning the suspension on the Porsche GT3 RS. Drop by Ocean Drive Garage anytime to collect your showroom bonus!"
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_10.mp3"
+			if is_female:
+				citizen_name = "Maya (Exotic Auto Specialist)"
+				dialogue_text = "Hey! They are running the Ocean Drive coastal street race today. Press M if you think your ride is fast enough!"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_5.mp3"
+			else:
+				citizen_name = "Chris (Exotic Auto Specialist)"
+				dialogue_text = "Just finished tuning the suspension on the Porsche GT3 RS. Drop by Ocean Drive Garage anytime to collect your showroom bonus!"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_10.mp3"
 		elif work_role == "dancer":
-			citizen_name = "Sofia (Beach Performer)"
-			dialogue_text = "Look at the waves rolling onto the sand today! Everybody is heading down to the boardwalk and lifeguard tower."
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_11.mp3"
+			if is_female:
+				citizen_name = "Sofia (Beach Performer)"
+				dialogue_text = "Look at the waves rolling onto the sand today! Everybody is heading down to the boardwalk and lifeguard tower."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_11.mp3"
+			else:
+				citizen_name = "Carlos (Beach Performer)"
+				dialogue_text = "I just walked past Deacon Hotel and the Colony. Those pastel Art Deco balconies look straight out of a postcard."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_4.mp3"
 		elif work_role == "fighter":
-			citizen_name = "Marcus (Ocean Drive Local)"
-			dialogue_text = "Careful crossing the boulevard, man. People in those Lamborghinis and Porsches drive like they own Vice Coast."
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_2.mp3"
+			if is_female:
+				citizen_name = "Chloe (Ocean Drive Local)"
+				dialogue_text = "If you need a break, walk right inside Vice Coast Cafe. Their iced espresso will wake you right up!"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_7.mp3"
+			else:
+				citizen_name = "Marcus (Ocean Drive Local)"
+				dialogue_text = "Careful crossing the boulevard, man. People in those Lamborghinis and Porsches drive like they own Vice Coast."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_2.mp3"
 			_fight_phase = randf_range(0.0, TAU)
 		elif work_role == "volleyball":
-			citizen_name = "Elena (Beach Volleyball)"
-			dialogue_text = "Nothing beats a sunny morning on Ocean Beach! The water looks like pure turquoise glass today."
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_1.mp3"
+			if is_female:
+				var vb_f := [["Elena (Beach Volleyball)", "res://assets/audio/dialogues/dlg_1.mp3"], ["Maya (Beach Volleyball)", "res://assets/audio/dialogues/dlg_5.mp3"], ["Chloe (Beach Volleyball)", "res://assets/audio/dialogues/dlg_7.mp3"], ["Sofia (Beach Volleyball)", "res://assets/audio/dialogues/dlg_3.mp3"]]
+				var vpick: Array = vb_f[style_idx % vb_f.size()]
+				citizen_name = vpick[0]
+				dialogue_mp3 = vpick[1]
+				dialogue_text = "Best evening match on Ocean Beach! Watch the serve!"
+			else:
+				citizen_name = "Devon (Beach Volleyball)"
+				dialogue_text = "Careful crossing the boulevard, man. People in those Lamborghinis and Porsches drive like they own Vice Coast."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_2.mp3"
 		elif work_role == "couple":
-			citizen_name = "Sofia (Ocean Beach Visitor)"
-			dialogue_text = "Love your suit and hat! Very classic Vice Coast style. You staying at the Ocean View Hotel?"
-			dialogue_mp3 = "res://assets/audio/dialogues/dlg_3.mp3"
-			_stroll_speed = 0.96
+			if is_female:
+				citizen_name = "Sofia (Ocean Beach Couple)"
+				dialogue_text = "Love your suit and hat! Very classic Vice Coast style. You staying at the Ocean View Hotel?"
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_3.mp3"
+			else:
+				citizen_name = "Carlos (Ocean Beach Couple)"
+				dialogue_text = "I just walked past Deacon Hotel and the Colony. Those pastel Art Deco balconies look straight out of a postcard."
+				dialogue_mp3 = "res://assets/audio/dialogues/dlg_4.mp3"
+			_stroll_speed = 0.92
+		elif work_role == "chat":
+			# Keep strictly matched random male/female voice already chosen above!
+			pass
 
 		if _skeleton != null:
 			var has_mixamo_legs := (
@@ -346,10 +407,26 @@ func _mat(col: Color) -> StandardMaterial3D:
 	return m
 
 func _pick_new_walk_dir() -> void:
-	# Walk cleanly along city cardinal sidewalk avenues (North/South/East/West) instead of wandering randomly into traffic!
-	var dirs := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
-	walk_dir = dirs[randi() % dirs.size()]
-	_dir_timer = randf_range(8.0, 16.0)
+	if is_beach_npc:
+		# Free organic 360-degree wandering across Ocean Beach sand (NEVER one straight line!)
+		var ang := randf_range(0.0, TAU)
+		walk_dir = Vector3(cos(ang), 0.0, sin(ang)).normalized()
+		_dir_timer = randf_range(3.5, 8.5)
+		_stroll_speed = randf_range(0.78, 1.48)
+		if randf() < 0.28:
+			_pause_timer = randf_range(2.0, 4.8)
+	else:
+		# Varied city strolling with natural angles & pauses so NPCs never march like robots
+		if randf() < 0.55:
+			var dirs := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
+			walk_dir = dirs[randi() % dirs.size()].rotated(Vector3.UP, randf_range(-0.35, 0.35)).normalized()
+		else:
+			var ang := randf_range(0.0, TAU)
+			walk_dir = Vector3(cos(ang), 0.0, sin(ang)).normalized()
+		_dir_timer = randf_range(4.5, 11.0)
+		_stroll_speed = randf_range(0.95, 1.50)
+		if randf() < 0.18:
+			_pause_timer = randf_range(1.6, 3.6)
 
 func apply_push(impulse: Vector3, from_player_car: bool = false) -> void:
 	if is_dead:
@@ -515,19 +592,25 @@ func _physics_process(delta: float) -> void:
 				p_dir = Vector3(1.0, 0.0, 0.0)
 			p_dir = p_dir.normalized()
 			var p_right := p_dir.cross(Vector3.UP).normalized()
-			# Stay directly beside partner so inner arms clasp hands!
+			# Stay tightly beside partner so inner arms actually clasp hands!
 			var offset_sign: float = -hand_side
-			var target_pos := hand_partner.global_position + p_right * (offset_sign * 0.68)
+			var target_pos := hand_partner.global_position + p_right * (offset_sign * 0.56)
 			var to_partner_slot := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
-			if to_partner_slot.length() > 0.06:
+			if to_partner_slot.length() > 0.05:
 				var follow_dir := to_partner_slot.normalized()
-				speed = clampf(hand_partner._stroll_speed + to_partner_slot.length() * 2.4, 0.4, 2.6)
+				speed = clampf(hand_partner._stroll_speed + to_partner_slot.length() * 2.6, 0.35, 2.4)
 				walk_dir = p_dir
-				desired_dir = follow_dir.lerp(p_dir, 0.55).normalized()
+				desired_dir = follow_dir.lerp(p_dir, 0.52).normalized()
 			else:
 				speed = hand_partner._stroll_speed
 				desired_dir = p_dir
 				walk_dir = p_dir
+	elif work_role == "chat":
+		speed = 0.0
+		var to_c := chat_face_pos - global_position
+		to_c.y = 0.0
+		if to_c.length() > 0.1:
+			desired_dir = to_c.normalized()
 	elif work_role == "barista" or work_role == "receptionist" or work_role == "dancer":
 		speed = 0.0
 		desired_dir = Vector3(0.0, 0.0, 1.0)
@@ -552,17 +635,36 @@ func _physics_process(delta: float) -> void:
 				var ang := randf_range(0.0, TAU)
 				walk_dir = Vector3(sin(ang), 0.0, cos(ang)).normalized()
 	else:
-		# Continuous natural sidewalk strolling with active motion-captured stride (never freezes stiffly on the road!)
-		speed = _stroll_speed
-		_dir_timer -= delta
-		if _dir_timer <= 0.0:
-			_pick_new_walk_dir()
+		# Natural varied strolling with random directions & occasional scenic pauses (zero conga-line marching!)
+		if _pause_timer > 0.0:
+			_pause_timer -= delta
+			speed = 0.0
+			if is_beach_npc:
+				desired_dir = Vector3(0.0, 0.0, 1.0) # Glance peacefully out toward the ocean waves!
+		else:
+			speed = _stroll_speed
+			_dir_timer -= delta
+			if _dir_timer <= 0.0:
+				_pick_new_walk_dir()
 
-		if global_position.x < -55.0 or global_position.x > 107.0 or global_position.z < -55.0 or global_position.z > 144.0:
-			desired_dir = (Vector3(26.0, 0.0, 42.0) - global_position)
-			desired_dir.y = 0.0
-			desired_dir = desired_dir.normalized()
-			walk_dir = desired_dir
+		if is_beach_npc:
+			# Roam freely across ALL of Ocean Beach sand (never pull beachgoers back onto the city avenue!)
+			if global_position.x < -60.0 or global_position.x > 114.0 or global_position.z < 146.0 or global_position.z > 211.0:
+				var rand_beach_pt := Vector3(randf_range(-46.0, 98.0), 0.0, randf_range(154.0, 204.0))
+				desired_dir = (rand_beach_pt - global_position)
+				desired_dir.y = 0.0
+				desired_dir = desired_dir.normalized()
+				walk_dir = desired_dir
+				_pause_timer = 0.0
+				_dir_timer = randf_range(4.0, 8.0)
+		else:
+			if global_position.x < -55.0 or global_position.x > 107.0 or global_position.z < -55.0 or global_position.z > 138.0:
+				var rand_city_pt := Vector3(randf_range(-28.0, 74.0), 0.0, randf_range(-24.0, 82.0))
+				desired_dir = (rand_city_pt - global_position)
+				desired_dir.y = 0.0
+				desired_dir = desired_dir.normalized()
+				walk_dir = desired_dir
+				_dir_timer = randf_range(5.0, 10.0)
 
 	# Real obstacle avoidance raycast + NPC-to-NPC physical separation so nobody clips or slides into obstacles!
 	var sep_vec := Vector3.ZERO
@@ -615,7 +717,7 @@ func _physics_process(delta: float) -> void:
 		var wanted := "Idle"
 		if work_role == "fighter" or work_role == "volleyball":
 			wanted = "Idle"
-		elif _talk_timer > 0.0 or _life_state == "chat" or work_role == "receptionist":
+		elif _talk_timer > 0.0 or _life_state == "chat" or work_role == "receptionist" or work_role == "chat":
 			wanted = "Talk"
 		elif work_role == "dancer":
 			wanted = "Dance"
@@ -900,32 +1002,43 @@ func _apply_holding_hands(delta: float, moved_speed: float) -> void:
 
 func _animate_volleyball(delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
-	var cycle := fmod(t + volleyball_hit_phase, 2.2)
+	volleyball_action = maxf(0.0, volleyball_action - delta * 2.15)
+	var hit := sin(clampf(volleyball_action, 0.0, 1.0) * PI)
 	var jump_h := 0.0
-	var reach := 0.0
-	if cycle < 0.45:
-		# Energetic jump & overhead set/spike!
-		var p := cycle / 0.45
-		jump_h = sin(p * PI) * 0.56
-		reach = sin(p * PI)
+	if volleyball_action > 0.0:
+		if volleyball_hit_style == 1:
+			# Athletic jump & overhead two-handed set/spike!
+			jump_h = hit * 0.52
+		else:
+			# Low crouched forearm bump/dig bouncing upward!
+			jump_h = -0.05 * (1.0 - hit) + hit * 0.14
 	else:
-		# Ready athletic crouch bounce
-		jump_h = absf(sin((t + volleyball_hit_phase) * 4.4)) * 0.06
-		reach = 0.0
-	body_root.position.y = lerpf(body_root.position.y, jump_h, 14.0 * delta)
+		# Energetic ready crouch bounce waiting for the ball
+		jump_h = absf(sin((t + volleyball_hit_phase) * 4.8)) * 0.06
+	body_root.position.y = lerpf(body_root.position.y, jump_h, 16.0 * delta)
 	if _skeleton == null:
 		return
-	var arm_up := lerpf(-0.62, -2.05, reach)
-	var elbow := lerpf(-0.85, -0.25, reach)
-	var lean := lerpf(0.14, -0.06, reach)
-	_set_bone_rest_euler("Spine1", Vector3(lean, 0.0, 0.0))
-	_set_bone_rest_euler("LeftArm", Vector3(arm_up, -0.18, -0.18))
-	_set_bone_rest_euler("RightArm", Vector3(arm_up, 0.18, 0.18))
-	_set_bone_rest_euler("LeftForeArm", Vector3(elbow, 0.0, 0.0))
-	_set_bone_rest_euler("RightForeArm", Vector3(elbow, 0.0, 0.0))
+	if volleyball_hit_style == 1 and volleyball_action > 0.0:
+		# Overhead set / spike: both hands thrown straight above the head right into the ball!
+		var arm_up := lerpf(-0.90, -2.42, hit)
+		var elbow := lerpf(-0.85, -0.20, hit)
+		_set_bone_rest_euler("Spine1", Vector3(lerpf(0.12, -0.10, hit), 0.0, 0.0))
+		_set_bone_rest_euler("LeftArm", Vector3(arm_up, -0.14, 0.18))
+		_set_bone_rest_euler("RightArm", Vector3(arm_up, 0.14, -0.18))
+		_set_bone_rest_euler("LeftForeArm", Vector3(elbow, 0.0, 0.0))
+		_set_bone_rest_euler("RightForeArm", Vector3(elbow, 0.0, 0.0))
+	else:
+		# Classic two-handed volleyball bump/dig: arms clasped together out front sweeping upward!
+		var arm_fwd := lerpf(-0.88, -1.52, hit)
+		var elbow_b := lerpf(-0.34, -0.12, hit)
+		_set_bone_rest_euler("Spine1", Vector3(lerpf(0.22, 0.04, hit), 0.0, 0.0))
+		_set_bone_rest_euler("LeftArm", Vector3(arm_fwd, -0.18, 0.28))
+		_set_bone_rest_euler("RightArm", Vector3(arm_fwd, 0.18, -0.28))
+		_set_bone_rest_euler("LeftForeArm", Vector3(elbow_b, 0.0, 0.0))
+		_set_bone_rest_euler("RightForeArm", Vector3(elbow_b, 0.0, 0.0))
 
 func _apply_natural_arm_swing(delta: float, moved_speed: float) -> void:
-	if _skeleton == null or work_role == "dancer" or work_role == "receptionist" or work_role == "barista" or _talk_timer > 0.0:
+	if _skeleton == null or work_role == "dancer" or work_role == "receptionist" or work_role == "barista" or work_role == "chat" or _talk_timer > 0.0:
 		return
 	var swing_amp := clampf(moved_speed / 1.35, 0.0, 1.15)
 	if swing_amp < 0.08:

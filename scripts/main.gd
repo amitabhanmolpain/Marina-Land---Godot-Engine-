@@ -86,27 +86,27 @@ func _ready() -> void:
 		nv.npc_wp_idx = next_idx
 		nv.current_speed = 9.0
 
-	# 5. Realistic Performing Workers inside & around buildings (ZERO fake blocky construction NPCs!)
-	_spawn_worker(Vector3(26.0, 0.36, 22.0), "receptionist") # Inside Ocean View Hotel
-	_spawn_worker(Vector3(-26.0, 0.36, -30.0), "barista")    # Inside Vice Coast Cafe
-	_spawn_worker(Vector3(-18.0, 0.25, 17.0), "barista")     # Ocean Drive Coffee Kiosk
-	_spawn_worker(Vector3(24.0, 0.36, -24.0), "mechanic")    # Inside Ocean Drive Garage
-	_spawn_worker(Vector3(18.0, 0.15, 134.0), "dancer")      # Ocean Beach Street Performer
+	# 5. Realistic Performing Workers inside & around buildings (STRICTLY GENDER-MATCHED models + voices!)
+	_spawn_worker(Vector3(26.0, 0.36, 22.0), "receptionist", "male")   # Roger inside Ocean View Hotel
+	_spawn_worker(Vector3(-26.0, 0.36, -30.0), "barista", "female")    # Michelle inside Vice Coast Cafe
+	_spawn_worker(Vector3(-18.0, 0.25, 17.0), "barista", "female")     # Michelle at Ocean Drive Coffee Kiosk
+	_spawn_worker(Vector3(24.0, 0.36, -24.0), "mechanic", "male")      # Chris inside Ocean Drive Garage
+	_spawn_worker(Vector3(18.0, 0.15, 134.0), "dancer", "female")      # Sofia on Ocean Beach boardwalk
 
-	# 6. Live Street Fights (3 pairs of brawlers throwing jabs & crosses on the street!)
+	# 6. Live Street Fights (3 pairs of male brawlers throwing jabs & crosses on the street!)
 	var fight_pairs := [
 		[Vector3(-9.5, 0.25, 22.0), Vector3(-8.05, 0.25, 22.0)],
 		[Vector3(11.2, 0.25, 10.0), Vector3(12.65, 0.25, 10.0)],
 		[Vector3(10.0, 0.15, 124.0), Vector3(11.45, 0.15, 124.0)],
 	]
 	for fp in fight_pairs:
-		var fa := _spawn_worker(fp[0], "fighter")
-		var fb := _spawn_worker(fp[1], "fighter")
+		var fa := _spawn_worker(fp[0], "fighter", "male")
+		var fb := _spawn_worker(fp[1], "fighter", "male")
 		fa.fight_opponent = fb
 		fb.fight_opponent = fa
 		fb._fight_phase = fa._fight_phase + PI
 
-	# 6b. Live Beach Volleyball Games (2 courts, 2v2 players + arcing volleyball over each net!)
+	# 6b. Live Women's Beach Volleyball Games (2 courts, 2v2 WOMEN hitting the ball with their hands!)
 	for c_idx in range(2):
 		var court_x := -10.0 if c_idx == 0 else 58.0
 		var court_center := Vector3(court_x, 0.05, 198.0)
@@ -116,41 +116,42 @@ func _ready() -> void:
 			[Vector3(court_x - 1.85, 0.12, 201.8), 1.0, 1.1],
 			[Vector3(court_x + 1.85, 0.12, 201.8), 1.0, 3.3],
 		]
-		var court_players: Array[Vector3] = []
+		var court_nodes: Array[Node3D] = []
 		for sd in slot_defs:
-			var vp := _spawn_worker(sd[0], "volleyball")
+			var vp := _spawn_worker(sd[0], "volleyball", "female", true)
 			vp.volleyball_side = sd[1]
 			vp.volleyball_hit_phase = sd[2]
 			vp.volleyball_court_center = court_center
-			court_players.append(sd[0] + Vector3(0.0, 1.85, 0.0))
+			court_nodes.append(vp)
 		var ball := MeshInstance3D.new()
 		var bmesh := SphereMesh.new()
-		bmesh.radius = 0.15
-		bmesh.height = 0.30
+		bmesh.radius = 0.16
+		bmesh.height = 0.32
 		ball.mesh = bmesh
 		var bmat := StandardMaterial3D.new()
-		bmat.albedo_color = Color(0.98, 0.88, 0.22)
-		bmat.roughness = 0.45
+		bmat.albedo_color = Color(0.98, 0.90, 0.24)
+		bmat.roughness = 0.42
 		ball.material_override = bmat
 		add_child(ball)
 		ball.global_position = court_center + Vector3(0.0, 2.8, 0.0)
 		_volleyball_games.append({
 			"ball": ball,
-			"pts": court_players,
+			"players": court_nodes,
 			"phase": float(c_idx) * 1.4,
+			"last_hit_step": -1,
 		})
 
-	# 6c. Beach Couples Holding Hands strolling together along the sand & boardwalk!
+	# 6c. Male + Female Beach Couples Holding Hands strolling closely along the sand & boardwalk!
 	var couple_routes := [
 		[Vector3(-18.0, 0.12, 168.0), Vector3(16.0, 0.12, 168.0)],
 		[Vector3(24.0, 0.12, 174.0), Vector3(62.0, 0.12, 174.0)],
-		[Vector3(-10.0, 0.24, 140.0), Vector3(36.0, 0.24, 140.0)],
+		[Vector3(-10.0, 0.12, 186.0), Vector3(36.0, 0.12, 186.0)],
 	]
 	for cr in couple_routes:
 		var pa: Vector3 = cr[0]
 		var pb: Vector3 = cr[1]
-		var ca := _spawn_worker(pa, "couple")
-		var cb := _spawn_worker(pa + Vector3(0.0, 0.0, 0.68), "couple")
+		var ca := _spawn_worker(pa, "couple", "male", true)
+		var cb := _spawn_worker(pa + Vector3(0.0, 0.0, 0.56), "couple", "female", true)
 		ca.couple_leader = true
 		cb.couple_leader = false
 		ca.hand_partner = cb
@@ -162,24 +163,39 @@ func _ready() -> void:
 		cb.couple_patrol_a = pa
 		cb.couple_patrol_b = pb
 
-	# 7. Lively Walking Citizens along Ocean Drive sidewalks & bustling Ocean Beach shoreline!
+	# 6d. Lively Beach Hangout / Chatting Circles around the Fire Pit & Tiki Cabana Bar!
+	var chat_spots := [
+		[Vector3(-46.0, 0.12, 169.5), Vector3(-47.3, 0.12, 170.8), Vector3(-44.8, 0.12, 170.9)],
+		[Vector3(26.0, 0.12, 204.0), Vector3(24.4, 0.12, 202.2), Vector3(27.7, 0.12, 202.4)],
+	]
+	for cs in chat_spots:
+		var center_c: Vector3 = cs[0]
+		var p_a := _spawn_worker(cs[1], "chat", "female", true)
+		var p_b := _spawn_worker(cs[2], "chat", "male", true)
+		p_a.chat_face_pos = center_c
+		p_b.chat_face_pos = center_c
+
+	# 7. City Sidewalk Citizens (stay in city avenues!) + Free-Roaming Beachgoers (wander randomly across ALL of Ocean Beach!)
 	for i in range(18):
 		var ppos: Vector3
+		var beach_flag := false
 		if i < 6:
 			ppos = Vector3(randf_range(-16.0, 16.0), 0.25, randf_range(-12.0, 42.0))
 		elif i < 12:
-			ppos = Vector3(randf_range(-35.0, 85.0), 0.15, randf_range(120.0, 148.0))
+			ppos = Vector3(randf_range(-42.0, 92.0), 0.12, randf_range(150.0, 204.0))
+			beach_flag = true
 		else:
 			ppos = city_world.get_random_sidewalk_spawn()
-		_spawn_pedestrian(ppos, false)
+		_spawn_pedestrian(ppos, false, beach_flag)
 
-	# Extra lively crowd filling Ocean Beach sand, boardwalk, umbrellas & shoreline!
-	_spawn_worker(Vector3(-14.0, 0.12, 166.0), "dancer")
-	_spawn_worker(Vector3(44.0, 0.12, 170.0), "dancer")
+	# Extra lively crowd dancing & roaming randomly across Ocean Beach sand, umbrellas, cabanas & shoreline!
+	_spawn_worker(Vector3(-14.0, 0.12, 166.0), "dancer", "female", true)
+	_spawn_worker(Vector3(44.0, 0.12, 170.0), "dancer", "female", true)
+	_spawn_worker(Vector3(76.0, 0.12, 169.5), "dancer", "female", true)
 	for b in range(16):
-		var bx := randf_range(-58.0, 112.0)
-		var bz := randf_range(148.0, 206.0)
-		_spawn_pedestrian(Vector3(bx, 0.12, bz), false)
+		var bx := randf_range(-56.0, 108.0)
+		var bz := randf_range(150.0, 206.0)
+		_spawn_pedestrian(Vector3(bx, 0.12, bz), false, true)
 
 	# 6. HUD
 	hud = CanvasLayer.new()
@@ -195,25 +211,42 @@ func _ready() -> void:
 		GameManager.push_notification("WELCOME TO MARINA LAND", "WASD Move | F Drive | E Talk to Citizens | M Beach Race", Color(1.0, 0.56, 0.80))
 
 func _process(delta: float) -> void:
-	# Animate beach volleyballs in crisp parabolic rallies over both nets!
+	# Animate beach volleyballs directly between each woman's synced hands (bump/dig & jump set/spike!)
 	var rally_order := [0, 2, 1, 3]
 	for g in _volleyball_games:
 		var ball: Node3D = g["ball"]
 		if not is_instance_valid(ball):
 			continue
-		g["phase"] = float(g["phase"]) + delta * 0.92
+		g["phase"] = float(g["phase"]) + delta * 0.88
 		var p_total: float = g["phase"]
-		var idx_a: int = rally_order[int(floor(p_total)) % rally_order.size()]
-		var idx_b: int = rally_order[(int(floor(p_total)) + 1) % rally_order.size()]
+		var step_i := int(floor(p_total))
+		var idx_a: int = rally_order[step_i % rally_order.size()]
+		var idx_b: int = rally_order[(step_i + 1) % rally_order.size()]
 		var frac: float = fmod(p_total, 1.0)
-		var pts: Array = g["pts"]
-		var from_p: Vector3 = pts[idx_a]
-		var to_p: Vector3 = pts[idx_b]
+		var players: Array = g["players"]
+		var pa_node: Node3D = players[idx_a]
+		var pb_node: Node3D = players[idx_b]
+		if not is_instance_valid(pa_node) or not is_instance_valid(pb_node):
+			continue
+		var style_a: int = step_i % 2
+		var style_b: int = (step_i + 1) % 2
+		# Trigger hitting woman's exact hand swing right as the ball touches her!
+		if step_i != int(g["last_hit_step"]):
+			g["last_hit_step"] = step_i
+			pa_node.set("volleyball_hit_style", style_a)
+			pa_node.set("volleyball_action", 1.0)
+		elif frac > 0.78 and float(pb_node.get("volleyball_action")) < 0.1:
+			# Anticipation wind-up for receiver
+			pb_node.set("volleyball_hit_style", style_b)
+		var h_a := 2.15 if style_a == 1 else 1.28
+		var h_b := 2.15 if style_b == 1 else 1.28
+		var from_p := pa_node.global_position + Vector3(0.0, h_a, 0.0)
+		var to_p := pb_node.global_position + Vector3(0.0, h_b, 0.0)
 		var pos := from_p.lerp(to_p, frac)
-		pos.y += sin(frac * PI) * 2.55
+		pos.y += sin(frac * PI) * 2.45
 		ball.global_position = pos
-		ball.rotation.x += delta * 5.0
-		ball.rotation.z += delta * 3.5
+		ball.rotation.x += delta * 5.5
+		ball.rotation.z += delta * 3.8
 
 func _spawn_vehicle(vtype: String, pos: Vector3, yaw: float, col: Color, ai_mode: bool) -> CharacterBody3D:
 	var v := CharacterBody3D.new()
@@ -225,19 +258,22 @@ func _spawn_vehicle(vtype: String, pos: Vector3, yaw: float, col: Color, ai_mode
 	v.current_speed = 0.0
 	return v
 
-func _spawn_worker(pos: Vector3, role: String) -> CharacterBody3D:
+func _spawn_worker(pos: Vector3, role: String, gender: String = "", beach_npc: bool = false) -> CharacterBody3D:
 	var p := CharacterBody3D.new()
 	p.set_script(PedestrianScript)
 	p.work_role = role
 	p.work_anchor = pos
+	p.forced_gender = gender
+	p.is_beach_npc = beach_npc
 	peds_container.add_child(p)
 	p.global_position = pos
 	return p
 
-func _spawn_pedestrian(pos: Vector3, is_cop: bool) -> CharacterBody3D:
+func _spawn_pedestrian(pos: Vector3, is_cop: bool, beach_npc: bool = false) -> CharacterBody3D:
 	var p := CharacterBody3D.new()
 	p.set_script(PedestrianScript)
 	p.is_police = is_cop
+	p.is_beach_npc = beach_npc
 	peds_container.add_child(p)
 	p.global_position = pos
 	return p
