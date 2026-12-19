@@ -374,8 +374,6 @@ func apply_push(impulse: Vector3, from_player_car: bool = false) -> void:
 		_hit_spin_z = randf_range(-2.6, 2.6)
 		# Turn face away from or toward impact naturally
 		body_root.rotation.y = atan2(-_hit_dir.x, -_hit_dir.z)
-		if from_player_car:
-			GameManager.play_sfx("impact", randf_range(0.95, 1.18), -11.0)
 
 func talk_to_player(player_pos: Vector3) -> void:
 	if is_dead:
@@ -419,8 +417,6 @@ func _physics_process(delta: float) -> void:
 					velocity.y = 2.5
 					_hit_spin_x *= 0.35
 					_hit_spin_z *= 0.35
-					if _hit_from_player:
-						GameManager.play_sfx("jump", 0.72, -16.0)
 				else:
 					_hit_stage = 2
 					_knockdown_timer = 1.9
@@ -870,17 +866,17 @@ func _update_facial_animation(delta: float) -> void:
 		var si: int = fm["smile"]
 		if oi != -1:
 			var cur_o := mi.get_blend_shape_value(oi)
-			mi.set_blend_shape_value(oi, lerpf(cur_o, target_open, 18.0 * delta))
+			mi.set_blend_shape_value(oi, clampf(lerpf(cur_o, target_open, 18.0 * delta), 0.0, 1.0))
 		if si != -1:
 			var cur_s := mi.get_blend_shape_value(si)
-			mi.set_blend_shape_value(si, lerpf(cur_s, target_smile, 8.0 * delta))
+			mi.set_blend_shape_value(si, clampf(lerpf(cur_s, target_smile, 8.0 * delta), 0.0, 1.0))
 
 func _set_bone_rest_euler(bname: String, euler: Vector3) -> void:
 	if _skeleton == null or not _bone_ids.has(bname):
 		return
 	var idx: int = _bone_ids[bname]
-	var base_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
-	_skeleton.set_bone_pose_rotation(idx, base_q * Quaternion.from_euler(euler))
+	var base_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion().normalized()
+	_skeleton.set_bone_pose_rotation(idx, (base_q * Quaternion.from_euler(euler)).normalized())
 
 func _apply_holding_hands(delta: float, moved_speed: float) -> void:
 	if _skeleton == null or _talk_timer > 0.0:
@@ -941,22 +937,22 @@ func _apply_natural_arm_swing(delta: float, moved_speed: float) -> void:
 	_set_bone_rest_euler("Spine1", Vector3(0.02 * swing_amp, -s * 0.12, 0.0))
 	if _bone_ids.has("LeftArm"):
 		var li: int = _bone_ids["LeftArm"]
-		var base_l := _skeleton.get_bone_rest(li).basis.get_rotation_quaternion()
-		_skeleton.set_bone_pose_rotation(li, base_l * Quaternion.from_euler(Vector3(s, 0.0, -0.06)))
+		var base_l := _skeleton.get_bone_rest(li).basis.get_rotation_quaternion().normalized()
+		_skeleton.set_bone_pose_rotation(li, (base_l * Quaternion.from_euler(Vector3(s, 0.0, -0.06))).normalized())
 	if _bone_ids.has("RightArm"):
 		var ri: int = _bone_ids["RightArm"]
-		var base_r := _skeleton.get_bone_rest(ri).basis.get_rotation_quaternion()
-		_skeleton.set_bone_pose_rotation(ri, base_r * Quaternion.from_euler(Vector3(-s, 0.0, 0.06)))
+		var base_r := _skeleton.get_bone_rest(ri).basis.get_rotation_quaternion().normalized()
+		_skeleton.set_bone_pose_rotation(ri, (base_r * Quaternion.from_euler(Vector3(-s, 0.0, 0.06))).normalized())
 	if _bone_ids.has("LeftForeArm"):
 		var lfi: int = _bone_ids["LeftForeArm"]
-		var base_lf := _skeleton.get_bone_rest(lfi).basis.get_rotation_quaternion()
+		var base_lf := _skeleton.get_bone_rest(lfi).basis.get_rotation_quaternion().normalized()
 		var bend_l := -0.22 - maxf(0.0, -sin(_gait_phase)) * 0.34 * swing_amp
-		_skeleton.set_bone_pose_rotation(lfi, base_lf * Quaternion.from_euler(Vector3(bend_l, 0.0, 0.0)))
+		_skeleton.set_bone_pose_rotation(lfi, (base_lf * Quaternion.from_euler(Vector3(bend_l, 0.0, 0.0))).normalized())
 	if _bone_ids.has("RightForeArm"):
 		var rfi: int = _bone_ids["RightForeArm"]
-		var base_rf := _skeleton.get_bone_rest(rfi).basis.get_rotation_quaternion()
+		var base_rf := _skeleton.get_bone_rest(rfi).basis.get_rotation_quaternion().normalized()
 		var bend_r := -0.22 - maxf(0.0, sin(_gait_phase)) * 0.34 * swing_amp
-		_skeleton.set_bone_pose_rotation(rfi, base_rf * Quaternion.from_euler(Vector3(bend_r, 0.0, 0.0)))
+		_skeleton.set_bone_pose_rotation(rfi, (base_rf * Quaternion.from_euler(Vector3(bend_r, 0.0, 0.0))).normalized())
 
 func _setup_custom_rig_bones(skel: Skeleton3D) -> void:
 	var aliases := {
@@ -1072,10 +1068,6 @@ func _animate_street_fight(delta: float) -> void:
 	if absf(prev_sin) < 0.92 and absf(punch_cycle) >= 0.92:
 		if is_instance_valid(fight_opponent):
 			fight_opponent._fight_recoil = 1.0
-		var active_p := GameManager.get_active_position()
-		if _fight_sfx_cd <= 0.0 and global_position.distance_to(active_p) < 16.0:
-			GameManager.play_sfx("jump", randf_range(0.72, 0.92), -18.0)
-			_fight_sfx_cd = 0.65
 	var bob := absf(sin(_fight_phase * 2.0)) * 0.06
 	body_root.position.y = bob
 	# Slight forward/back bobbing lunge in local facing direction

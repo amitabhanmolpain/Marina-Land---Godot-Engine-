@@ -10,7 +10,6 @@ const BLOCK_SIZE: float = CELL_SIZE - ROAD_WIDTH
 var road_coords: Array[float] = []
 var street_lamp_lights: Array[StandardMaterial3D] = []
 var palm_trees: Array[Dictionary] = []
-var _traffic_signals: Array[Dictionary] = []
 var _wind_time: float = 0.0
 var sun_light: DirectionalLight3D = null
 var world_env: WorldEnvironment = null
@@ -234,31 +233,6 @@ func _process(delta: float) -> void:
 			var ph: float = pt["phase"]
 			node.rotation.x = sin(_wind_time * 1.45 + ph) * 0.036
 			node.rotation.z = cos(_wind_time * 1.15 + ph * 1.3) * 0.030
-	# Cycle traffic lights cleanly (Green 6s -> Yellow 2s -> Red 6s, staggered per intersection!)
-	for sig in _traffic_signals:
-		var phase := fmod(_wind_time + float(sig["offset"]), 14.0)
-		var state := 0 # 0=green, 1=yellow, 2=red
-		if phase >= 6.0 and phase < 8.0:
-			state = 1
-		elif phase >= 8.0:
-			state = 2
-		var r_mat: StandardMaterial3D = sig["red_mat"]
-		var y_mat: StandardMaterial3D = sig["yellow_mat"]
-		var g_mat: StandardMaterial3D = sig["green_mat"]
-		r_mat.emission_energy_multiplier = 3.0 if state == 2 else 0.08
-		y_mat.emission_energy_multiplier = 3.0 if state == 1 else 0.08
-		g_mat.emission_energy_multiplier = 3.0 if state == 0 else 0.08
-		var light: OmniLight3D = sig["light"]
-		if is_instance_valid(light):
-			if state == 2:
-				light.light_color = Color(1.0, 0.16, 0.12)
-				light.position.y = 4.34
-			elif state == 1:
-				light.light_color = Color(1.0, 0.80, 0.12)
-				light.position.y = 3.92
-			else:
-				light.light_color = Color(0.16, 1.0, 0.34)
-				light.position.y = 3.50
 	# Dynamic ocean surf volume based on distance to the Marina Land shoreline
 	if _ocean_audio != null:
 		var p := GameManager.get_active_position()
@@ -1604,72 +1578,14 @@ func _build_waterfront_coastal_edges() -> void:
 		_build_coastal_house_with_door(Vector3(north_x[idx], 0.22, -71.5), 0.0, idx + 4)
 		_build_palm_tree(Vector3(north_x[idx] + 10.5, 0.22, -62.2))
 
-	# Free Godot AssetLib #2123 (KayKit City Builder) 3D Traffic Lights with EXACT socket-aligned cycling bulbs!
-	var tl_idx := 0
+	# Free Godot AssetLib #2123 (KayKit City Builder) 3D Traffic Lights on avenue corners
 	for rx in road_coords:
 		for rz in road_coords:
 			var tl := GameManager.load_glb_runtime("res://assets/models/godot_free/kk_trafficlight_A.glb", 4.6, "y", true)
 			if tl != null:
 				tl.position = Vector3(rx + ROAD_WIDTH * 0.5 + 0.85, 0.22, rz + ROAD_WIDTH * 0.5 + 0.85)
 				tl.rotation.y = PI
-				_attach_aligned_traffic_signal_lights(tl, float(tl_idx) * 3.5)
 				add_child(tl)
-				tl_idx += 1
-
-func _attach_aligned_traffic_signal_lights(tl: Node3D, phase_offset: float) -> void:
-	# Exact vertex-measured socket centers of kk_trafficlight_A.glb scaled to 4.6m height!
-	var r_mat := StandardMaterial3D.new()
-	r_mat.albedo_color = Color(0.98, 0.14, 0.10)
-	r_mat.emission_enabled = true
-	r_mat.emission = Color(1.0, 0.16, 0.12)
-	r_mat.emission_energy_multiplier = 0.08
-	var y_mat := StandardMaterial3D.new()
-	y_mat.albedo_color = Color(1.0, 0.80, 0.12)
-	y_mat.emission_enabled = true
-	y_mat.emission = Color(1.0, 0.82, 0.16)
-	y_mat.emission_energy_multiplier = 0.08
-	var g_mat := StandardMaterial3D.new()
-	g_mat.albedo_color = Color(0.14, 0.96, 0.34)
-	g_mat.emission_enabled = true
-	g_mat.emission = Color(0.16, 1.0, 0.36)
-	g_mat.emission_energy_multiplier = 4.6
-
-	var bulb_mesh := SphereMesh.new()
-	bulb_mesh.radius = 0.095
-	bulb_mesh.height = 0.19
-	# Front & rear socket positions aligned flush inside the actual KayKit traffic light housings
-	var sockets := [
-		Vector3(0.32, 0.0, 0.28),
-		Vector3(-0.20, 0.0, -0.24),
-	]
-	var rows := [
-		[4.34, r_mat],
-		[3.92, y_mat],
-		[3.50, g_mat],
-	]
-	for s_xz in sockets:
-		for row in rows:
-			var bulb := MeshInstance3D.new()
-			bulb.mesh = bulb_mesh
-			bulb.position = Vector3(s_xz.x, row[0], s_xz.z)
-			bulb.material_override = row[1]
-			tl.add_child(bulb)
-
-	var glow := OmniLight3D.new()
-	glow.position = Vector3(0.45, 3.50, 0.62)
-	glow.light_color = Color(0.16, 1.0, 0.34)
-	glow.light_energy = 0.60
-	glow.omni_range = 4.2
-	glow.shadow_enabled = false
-	tl.add_child(glow)
-
-	_traffic_signals.append({
-		"red_mat": r_mat,
-		"yellow_mat": y_mat,
-		"green_mat": g_mat,
-		"light": glow,
-		"offset": phase_offset,
-	})
 
 func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) -> void:
 	var h_root := StaticBody3D.new()

@@ -74,35 +74,41 @@ func load_glb_runtime(res_path: String, target_size: float = 1.0, fit_axis: Stri
 	if not FileAccess.file_exists(abs_path):
 		return null
 
-	# Cache parsed GLTFDocument + GLTFState so instancing rigged characters & cars is fast and preserves Skeleton3D + AnimationPlayer!
-	var doc: GLTFDocument
-	var state: GLTFState
+	# Parse each GLB once and cache an immutable PackedScene (never reuse mutable GLTFState across instances!)
+	var scene_root: Node = null
 	if _glb_cache.has(res_path):
-		var entry: Dictionary = _glb_cache[res_path]
-		doc = entry["doc"]
-		state = entry["state"]
+		var cached_ps: PackedScene = _glb_cache[res_path]
+		scene_root = cached_ps.instantiate()
 	else:
-		doc = GLTFDocument.new()
-		state = GLTFState.new()
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
 		var err := doc.append_from_file(abs_path, state)
 		if err != OK:
 			return null
-		_glb_cache[res_path] = {"doc": doc, "state": state}
+		var template := doc.generate_scene(state)
+		if template == null:
+			return null
+		# Ensure all animations loop cleanly before packing
+		var ap_t := find_animation_player(template)
+		if ap_t != null:
+			for anim_name in ap_t.get_animation_list():
+				var anim := ap_t.get_animation(anim_name)
+				if anim != null:
+					anim.loop_mode = Animation.LOOP_LINEAR
+		_set_owner_recursive(template, template)
+		var ps := PackedScene.new()
+		if ps.pack(template) == OK:
+			_glb_cache[res_path] = ps
+			scene_root = ps.instantiate()
+			template.queue_free()
+		else:
+			scene_root = template
 
-	var scene_root := doc.generate_scene(state)
 	if scene_root == null:
 		return null
 
 	var holder := Node3D.new()
 	holder.add_child(scene_root)
-
-	# Ensure all animations loop cleanly
-	var ap := find_animation_player(scene_root)
-	if ap != null:
-		for anim_name in ap.get_animation_list():
-			var anim := ap.get_animation(anim_name)
-			if anim != null:
-				anim.loop_mode = Animation.LOOP_LINEAR
 
 	if auto_scale:
 		var bounds := _compute_aabb(scene_root, Transform3D.IDENTITY)
@@ -121,6 +127,11 @@ func load_glb_runtime(res_path: String, target_size: float = 1.0, fit_axis: Stri
 		scene_root.scale = Vector3(target_size, target_size, target_size)
 
 	return holder
+
+func _set_owner_recursive(node: Node, owner_node: Node) -> void:
+	for c in node.get_children():
+		c.owner = owner_node
+		_set_owner_recursive(c, owner_node)
 
 func find_animation_player(root: Node) -> AnimationPlayer:
 	if root is AnimationPlayer:
