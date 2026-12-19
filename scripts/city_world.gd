@@ -17,6 +17,7 @@ var sky_mat: ProceduralSkyMaterial = null
 var mission_trigger_pos: Vector3 = Vector3(-10.0, 0.18, 12.0)
 var _rng := RandomNumberGenerator.new()
 var _ocean_audio: AudioStreamPlayer = null
+var _rgb_neon_items: Array[Dictionary] = []
 
 func _ready() -> void:
 	GameManager.city_world = self
@@ -244,6 +245,21 @@ func _process(delta: float) -> void:
 		var proximity := 1.0 - clampf(d_coast / 95.0, 0.0, 1.0)
 		var target_db := lerpf(-28.0, -7.5, proximity * proximity)
 		_ocean_audio.volume_db = lerpf(_ocean_audio.volume_db, target_db, 3.0 * delta)
+	# Smooth animated Miami Beach RGB neon wave across pink Art Deco hotels & beach shops
+	if not _rgb_neon_items.is_empty():
+		for item in _rgb_neon_items:
+			var ph: float = item["phase"]
+			var spd: float = item["speed"]
+			var h_val := fmod((_wind_time * spd + ph), 1.0)
+			# Iconic Vice City coastal RGB cycle: magenta -> hot pink -> violet -> cyan -> aqua -> coral
+			var col := Color.from_hsv(h_val, 0.88, 1.0)
+			var mat: StandardMaterial3D = item.get("mat")
+			if mat != null:
+				mat.albedo_color = col
+				mat.emission = col
+			var lt: OmniLight3D = item.get("light")
+			if is_instance_valid(lt):
+				lt.light_color = col
 
 func _build_vice_city() -> void:
 	for i in range(GRID_MIN, GRID_MAX + 1):
@@ -319,8 +335,8 @@ func _build_vice_city() -> void:
 	# 5. Ocean Drive Coffee Kiosk (removed fake construction props)
 	_build_coffee_stand(Vector3(-18.0, 0.22, 18.0))
 
-	# 6. Illuminated Vice City / Los Santos Coastal Billboards (placed clear of buildings!)
-	_build_billboard(Vector3(-36.0, 0.22, 62.0), 0.35)
+	# 6. Illuminated Vice City / Los Santos Coastal Billboards (placed clear of buildings & rear gardens!)
+	_build_billboard(Vector3(-56.0, 0.0, 118.0), PI - 0.18)
 	_build_billboard(Vector3(42.0, 0.0, 114.0), PI)
 
 	# 7. Sleek Glowing Street Race Ring
@@ -465,7 +481,7 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	_build_palm_tree(Vector3(center.x + corner_off, 0.22, center.z - corner_off))
 	_build_palm_tree(Vector3(center.x - corner_off, 0.22, center.z + corner_off))
 	_build_palm_tree(Vector3(center.x, 0.22, center.z - corner_off + 0.5))
-	_build_pavement_bench(Vector3(center.x, 0.22, center.z + corner_off - 0.3), 0.0)
+	_build_pavement_bench(Vector3(center.x + 5.2 if (gz != 1) else center.x, 0.22, center.z + corner_off - 0.3), 0.0)
 	_build_pavement_bench(Vector3(center.x - corner_off + 0.3, 0.22, center.z), PI * 0.5)
 	_build_street_props(Vector3(center.x - corner_off + 2.2, 0.22, center.z + corner_off - 0.2))
 	_build_street_props(Vector3(center.x + corner_off - 2.2, 0.22, center.z - corner_off + 0.2))
@@ -477,7 +493,7 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 			add_child(patio)
 	var fl_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.4, "max_xz", true)
 	if fl_planter != null:
-		fl_planter.position = Vector3(center.x + 6.5, 0.22, center.z + corner_off - 0.4)
+		fl_planter.position = Vector3(center.x + 11.4, 0.22, center.z + corner_off - 0.4)
 		add_child(fl_planter)
 	# Fill open sidewalk gaps around every block with lush coastal greenery & extra street lamps
 	_build_street_lamp(Vector3(center.x + corner_off, 0.22, center.z), lamp_mat)
@@ -525,12 +541,18 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 		_build_urban_apartment_block(center)
 		return
 
-	# Populate remaining blocks with stylish 1-to-2 story Tropical Bungalows, Lush Courtyard Trees & Hedges!
+	# Populate remaining blocks with stylish 1-to-2 story Tropical Bungalows + lush bordered courtyard mini-gardens!
 	var shade_tree := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 7.2, "y", true)
 	if shade_tree != null:
 		shade_tree.position = Vector3(center.x, 0.22, center.z)
 		add_child(shade_tree)
-	for hpos in [Vector2(-15.5, 0.0), Vector2(15.5, 0.0), Vector2(0.0, -15.5), Vector2(0.0, 15.5)]:
+	# Lush central & side mini-gardens filling the bare grey courtyards between the pastel bungalows!
+	_build_mini_garden(center + Vector3(0.0, 0.22, 0.0), Vector2(6.0, 6.0), true, true)
+	_build_mini_garden(center + Vector3(0.0, 0.22, 9.2), Vector2(4.2, 8.0), true, false)
+	_build_mini_garden(center + Vector3(0.0, 0.22, -9.2), Vector2(4.2, 8.0), true, false)
+	_build_mini_garden(center + Vector3(-9.2, 0.22, 0.0), Vector2(8.0, 4.2), true, false)
+	_build_mini_garden(center + Vector3(9.2, 0.22, 0.0), Vector2(8.0, 4.2), true, false)
+	for hpos in [Vector2(-15.5, 0.0), Vector2(15.5, 0.0), Vector2(-5.2, -15.5), Vector2(-5.2, 15.5)]:
 		var planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.6, "max_xz", true)
 		if planter != null:
 			planter.position = Vector3(center.x + hpos.x, 0.22, center.z + hpos.y)
@@ -546,11 +568,14 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 		_build_vice_bungalow(bpos)
 
 func _build_plaza_shops_and_life(center: Vector3, shop_l: String, wall_l: Color, neon_l: Color, shop_r: String, wall_r: Color, neon_r: Color) -> void:
-	# Fill the huge open concrete corners flanking every Art Deco beachfront hotel with cozy pastel shops, cafes & shade trees!
+	# Fill the huge open concrete corners flanking every Art Deco beachfront hotel with cozy pastel shops, cafes & lush mini-gardens!
 	_build_coastal_shop(center + Vector3(-11.8, 0.22, 7.6), shop_l, wall_l, neon_l)
 	_build_coastal_shop(center + Vector3(11.8, 0.22, 7.6), shop_r, wall_r, neon_r)
-	# Extra outdoor patio cafe sets & espresso cart in the sunny hotel plaza
-	for p_off in [Vector3(-12.2, 0.22, -7.8), Vector3(12.2, 0.22, -7.8), Vector3(-6.2, 0.22, 13.8), Vector3(6.2, 0.22, 13.8)]:
+	# Lush bordered greenery mini-gardens filling the bare grey rear corners behind every pink beachfront hotel!
+	_build_mini_garden(center + Vector3(-11.2, 0.22, -10.8), Vector2(9.2, 9.6), true, true)
+	_build_mini_garden(center + Vector3(11.2, 0.22, -10.8), Vector2(9.2, 9.6), true, true)
+	# Extra outdoor patio cafe sets cleanly on the mid-plaza walkways (clear of gardens & shop planters!)
+	for p_off in [Vector3(-11.8, 0.22, -1.0), Vector3(11.8, 0.22, -1.0), Vector3(-6.2, 0.22, 13.8), Vector3(6.2, 0.22, 13.8)]:
 		var patio_set := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.75, "max_xz", true)
 		if patio_set != null:
 			patio_set.position = center + p_off
@@ -571,6 +596,187 @@ func _build_plaza_shops_and_life(center: Vector3, shop_l: String, wall_l: Color,
 	if kiosk != null:
 		kiosk.position = center + Vector3(0.0, 0.22, 12.2)
 		add_child(kiosk)
+
+func _build_mini_garden(pos: Vector3, size_xz: Vector2, with_flowers: bool, with_bollards: bool) -> void:
+	# Raised stone-bordered tropical mini-garden with real PBR grass, stepping stones, bushes, ferns, rocks & blossoms!
+	var g_root := Node3D.new()
+	g_root.position = pos
+	var gw: float = size_xz.x
+	var gd: float = size_xz.y
+	var lawn_h := 0.14
+	var curb_h := 0.26
+	var curb_t := 0.26
+
+	var grass_mat := StandardMaterial3D.new()
+	var g_tex := GameManager.load_texture_runtime("res://assets/textures/ph_grass_diff.jpg")
+	if g_tex == null:
+		g_tex = GameManager.load_texture_runtime("res://assets/textures/park_grass.jpg")
+	var g_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_grass_nor.jpg")
+	if g_tex:
+		grass_mat.albedo_texture = g_tex
+		grass_mat.uv1_triplanar = true
+		grass_mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
+	if g_nrm:
+		grass_mat.normal_enabled = true
+		grass_mat.normal_texture = g_nrm
+		grass_mat.normal_scale = 0.85
+	grass_mat.albedo_color = Color(0.56, 0.92, 0.46)
+	grass_mat.roughness = 0.92
+
+	var curb_mat := StandardMaterial3D.new()
+	curb_mat.albedo_color = Color(0.92, 0.90, 0.86)
+	curb_mat.roughness = 0.68
+
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color(0.76, 0.72, 0.66)
+	stone_mat.roughness = 0.78
+
+	# Raised lush grass bed
+	var bed := MeshInstance3D.new()
+	var bmesh := BoxMesh.new()
+	bmesh.size = Vector3(gw - curb_t * 1.2, lawn_h, gd - curb_t * 1.2)
+	bed.mesh = bmesh
+	bed.position = Vector3(0.0, lawn_h * 0.5, 0.0)
+	bed.material_override = grass_mat
+	g_root.add_child(bed)
+
+	# Crisp low stone border curbs around all 4 edges
+	var curb_n_s := BoxMesh.new()
+	curb_n_s.size = Vector3(gw, curb_h, curb_t)
+	var curb_e_w := BoxMesh.new()
+	curb_e_w.size = Vector3(curb_t, curb_h, gd - curb_t * 2.0)
+	for cz in [-1.0, 1.0]:
+		var cm := MeshInstance3D.new()
+		cm.mesh = curb_n_s
+		cm.position = Vector3(0.0, curb_h * 0.5, cz * (gd * 0.5 - curb_t * 0.5))
+		cm.material_override = curb_mat
+		g_root.add_child(cm)
+	for cx in [-1.0, 1.0]:
+		var cm2 := MeshInstance3D.new()
+		cm2.mesh = curb_e_w
+		cm2.position = Vector3(cx * (gw * 0.5 - curb_t * 0.5), curb_h * 0.5, 0.0)
+		cm2.material_override = curb_mat
+		g_root.add_child(cm2)
+
+	# Stepping stones along the longest axis
+	var step_mesh := CylinderMesh.new()
+	step_mesh.top_radius = 0.34
+	step_mesh.bottom_radius = 0.38
+	step_mesh.height = 0.05
+	var along_x := gw >= gd
+	var span: float = (gw if along_x else gd) - 2.2
+	var step_count := maxi(2, int(span / 1.45))
+	for si in range(step_count):
+		var t: float = -0.5 + (float(si) + 0.5) / float(step_count)
+		var st := MeshInstance3D.new()
+		st.mesh = step_mesh
+		st.material_override = stone_mat
+		var wobble := sin(float(si) * 2.1) * 0.28
+		st.position = Vector3(t * span if along_x else wobble, lawn_h + 0.025, wobble if along_x else t * span)
+		g_root.add_child(st)
+
+	# Layered greenery: bushes, ferns, potted accents & natural rocks tucked inside the lawn
+	var bush_spots := [
+		Vector3(-gw * 0.32, lawn_h, -gd * 0.30),
+		Vector3(gw * 0.30, lawn_h, gd * 0.28),
+	]
+	if gw >= 6.0 and gd >= 6.0:
+		bush_spots.append(Vector3(gw * 0.28, lawn_h, -gd * 0.30))
+		bush_spots.append(Vector3(-gw * 0.30, lawn_h, gd * 0.28))
+	for bp: Vector3 in bush_spots:
+		var b_node := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", _rng.randf_range(1.45, 2.05), "y", true)
+		if b_node != null:
+			b_node.position = bp
+			b_node.rotation.y = _rng.randf_range(0.0, TAU)
+			g_root.add_child(b_node)
+
+	var fern_count := clampi(int((gw * gd) / 9.0), 3, 9)
+	for fi in range(fern_count):
+		var fx := _rng.randf_range(-gw * 0.38, gw * 0.38)
+		var fz := _rng.randf_range(-gd * 0.38, gd * 0.38)
+		var f_node := GameManager.load_glb_runtime("res://assets/models/godot_free/fern_02.glb", _rng.randf_range(0.75, 1.15), "y", true)
+		if f_node != null:
+			f_node.position = Vector3(fx, lawn_h, fz)
+			f_node.rotation.y = _rng.randf_range(0.0, TAU)
+			g_root.add_child(f_node)
+
+	var rock := GameManager.load_glb_runtime("res://assets/models/godot_free/coast_rocks_01.glb", 0.95, "max_xz", true)
+	if rock != null:
+		rock.position = Vector3(-gw * 0.24, lawn_h - 0.05, gd * 0.24)
+		g_root.add_child(rock)
+
+	# Vibrant tropical garden flower mounds (hibiscus, bougainvillea, marigold, jasmine!)
+	if with_flowers:
+		var leaf_mat := StandardMaterial3D.new()
+		leaf_mat.albedo_color = Color(0.20, 0.56, 0.22)
+		leaf_mat.roughness = 0.80
+		var leaf_m := SphereMesh.new()
+		leaf_m.radius = 0.36
+		leaf_m.height = 0.42
+		var bloom_m := SphereMesh.new()
+		bloom_m.radius = 0.14
+		bloom_m.height = 0.22
+		var f_colors := [
+			Color(1.0, 0.28, 0.62), # Bougainvillea pink
+			Color(1.0, 0.50, 0.26), # Coral hibiscus
+			Color(1.0, 0.84, 0.22), # Marigold gold
+			Color(0.98, 0.94, 0.98), # Jasmine white
+		]
+		var fl_count := clampi(int((gw * gd) / 7.5), 4, 12)
+		for li in range(fl_count):
+			var lx := _rng.randf_range(-gw * 0.38, gw * 0.38)
+			var lz := _rng.randf_range(-gd * 0.38, gd * 0.38)
+			var mound := MeshInstance3D.new()
+			mound.mesh = leaf_m
+			mound.material_override = leaf_mat
+			mound.position = Vector3(lx, lawn_h + 0.12, lz)
+			g_root.add_child(mound)
+			var fmat := StandardMaterial3D.new()
+			fmat.albedo_color = f_colors[li % f_colors.size()]
+			fmat.roughness = 0.65
+			for bi in range(3):
+				var bl := MeshInstance3D.new()
+				bl.mesh = bloom_m
+				bl.material_override = fmat
+				var ba := float(bi) * (TAU / 3.0) + float(li)
+				bl.position = Vector3(lx + cos(ba) * 0.18, lawn_h + 0.30, lz + sin(ba) * 0.18)
+				g_root.add_child(bl)
+
+	# Low warm garden bollard lights along the stone corners for soft 18:30 evening ambience
+	if with_bollards:
+		var post_mat := StandardMaterial3D.new()
+		post_mat.albedo_color = Color(0.16, 0.18, 0.20)
+		post_mat.metallic = 0.6
+		post_mat.roughness = 0.4
+		var bulb_mat := StandardMaterial3D.new()
+		bulb_mat.albedo_color = Color(1.0, 0.86, 0.56)
+		bulb_mat.emission_enabled = true
+		bulb_mat.emission = Color(1.0, 0.78, 0.38)
+		bulb_mat.emission_energy_multiplier = 1.65
+		var post_m := CylinderMesh.new()
+		post_m.top_radius = 0.05
+		post_m.bottom_radius = 0.06
+		post_m.height = 0.58
+		var cap_m := CylinderMesh.new()
+		cap_m.top_radius = 0.08
+		cap_m.bottom_radius = 0.08
+		cap_m.height = 0.14
+		for bx_s: float in [-1.0, 1.0]:
+			for bz_s: float in [-1.0, 1.0]:
+				var bx: float = bx_s * (gw * 0.5 - 0.55)
+				var bz: float = bz_s * (gd * 0.5 - 0.55)
+				var bp_m := MeshInstance3D.new()
+				bp_m.mesh = post_m
+				bp_m.material_override = post_mat
+				bp_m.position = Vector3(bx, lawn_h + 0.29, bz)
+				g_root.add_child(bp_m)
+				var bl_m := MeshInstance3D.new()
+				bl_m.mesh = cap_m
+				bl_m.material_override = bulb_mat
+				bl_m.position = Vector3(bx, lawn_h + 0.60, bz)
+				g_root.add_child(bl_m)
+
+	add_child(g_root)
 
 func _build_coastal_shop(pos: Vector3, title: String, wall_col: Color, accent_col: Color) -> void:
 	var root := StaticBody3D.new()
@@ -645,9 +851,28 @@ func _build_coastal_shop(pos: Vector3, title: String, wall_col: Color, accent_co
 	nmat.albedo_color = accent_col
 	nmat.emission_enabled = true
 	nmat.emission = accent_col
-	nmat.emission_energy_multiplier = 1.25
+	nmat.emission_energy_multiplier = 1.45
 	neon.material_override = nmat
 	root.add_child(neon)
+	# Register shop roof rim & flush corner vertical RGB neon strips into animated coastal light wave!
+	var shop_phase := fmod(absf(pos.x * 0.037 + pos.z * 0.019), 1.0)
+	_rgb_neon_items.append({"mat": nmat, "light": null, "phase": shop_phase, "speed": 0.06})
+	var corner_tube := BoxMesh.new()
+	corner_tube.size = Vector3(0.11, h - 0.35, 0.11)
+	for cx_s in [-1.0, 1.0]:
+		for cz_s in [-1.0, 1.0]:
+			var ct := MeshInstance3D.new()
+			ct.mesh = corner_tube
+			ct.position = Vector3(cx_s * (w * 0.5 + 0.04), h * 0.5, cz_s * (d * 0.5 + 0.04))
+			ct.material_override = nmat
+			root.add_child(ct)
+	var under_led := MeshInstance3D.new()
+	var ulm := BoxMesh.new()
+	ulm.size = Vector3(w - 0.8, 0.07, 0.08)
+	under_led.mesh = ulm
+	under_led.position = Vector3(0.0, 2.90, d * 0.5 + 0.12)
+	under_led.material_override = nmat
+	root.add_child(under_led)
 
 	# Front & back framed storefront windows with dark mullions
 	var fwm := BoxMesh.new()
@@ -773,6 +998,96 @@ func _build_coastal_shop(pos: Vector3, title: String, wall_col: Color, accent_co
 
 	add_child(root)
 
+func _add_neon_ring(parent: Node3D, base_pos: Vector3, x_min: float, x_max: float, z_min: float, z_max: float, y: float, thick: float, mat: StandardMaterial3D) -> void:
+	var w := x_max - x_min
+	var d := z_max - z_min
+	var cx := (x_min + x_max) * 0.5
+	var cz := (z_min + z_max) * 0.5
+	var m_fb := BoxMesh.new()
+	m_fb.size = Vector3(w + thick, thick, thick)
+	var m_lr := BoxMesh.new()
+	m_lr.size = Vector3(thick, thick, d + thick)
+	for z_edge in [z_min, z_max]:
+		var bar := MeshInstance3D.new()
+		bar.mesh = m_fb
+		bar.material_override = mat
+		bar.position = base_pos + Vector3(cx, y, z_edge)
+		parent.add_child(bar)
+	for x_edge in [x_min, x_max]:
+		var bar2 := MeshInstance3D.new()
+		bar2.mesh = m_lr
+		bar2.material_override = mat
+		bar2.position = base_pos + Vector3(x_edge, y, cz)
+		parent.add_child(bar2)
+
+func _make_rgb_mat(phase: float) -> StandardMaterial3D:
+	var c := Color.from_hsv(fmod(phase, 1.0), 0.88, 1.0)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = 1.65
+	m.roughness = 0.25
+	return m
+
+func _attach_hotel_rgb_lights(body: StaticBody3D, base_pos: Vector3, base_phase: float) -> void:
+	# Exact-aligned Miami South Beach RGB neon outline hugged flush to hotel_thrixel.glb stucco corners!
+	var tiers := [
+		[-4.42, 4.42, -4.84, 4.44, 3.85, 0.14, 0.00],  # Lobby collar
+		[-4.80, 4.80, -4.94, 4.46, 8.40, 0.14, 0.18],  # Floor 2 ledge
+		[-4.84, 4.84, -4.98, 4.48, 13.0, 0.14, 0.36],  # Floor 3 ledge
+		[-4.76, 4.76, -4.90, 4.42, 17.8, 0.16, 0.54],  # Roof cornice
+		[-1.50, 1.50, 0.94, 4.18, 21.8, 0.14, 0.72],   # Art Deco crown tower
+	]
+	for t: Array in tiers:
+		var ph: float = fmod(base_phase + float(t[6]), 1.0)
+		var rmat := _make_rgb_mat(ph)
+		_add_neon_ring(body, base_pos, float(t[0]), float(t[1]), float(t[2]), float(t[3]), float(t[4]), float(t[5]), rmat)
+		_rgb_neon_items.append({"mat": rmat, "light": null, "phase": ph, "speed": 0.075})
+
+	# 4 vertical RGB neon corner fins hugging the pink tower stucco corners (y=3.85 -> 17.8)
+	var v_mat := _make_rgb_mat(base_phase + 0.28)
+	var v_mesh := BoxMesh.new()
+	v_mesh.size = Vector3(0.16, 13.95, 0.16)
+	for vx in [-4.76, 4.76]:
+		for vz in [-4.90, 4.42]:
+			var fin := MeshInstance3D.new()
+			fin.mesh = v_mesh
+			fin.material_override = v_mat
+			fin.position = base_pos + Vector3(vx, 10.82, vz)
+			body.add_child(fin)
+	_rgb_neon_items.append({"mat": v_mat, "light": null, "phase": fmod(base_phase + 0.28, 1.0), "speed": 0.075})
+
+	# Glowing RGB crown spire beacon at exact top tip (y=25.4, z=+2.71)
+	var b_mat := _make_rgb_mat(base_phase + 0.85)
+	var beacon := MeshInstance3D.new()
+	var bm := SphereMesh.new()
+	bm.radius = 0.28
+	bm.height = 0.56
+	beacon.mesh = bm
+	beacon.material_override = b_mat
+	beacon.position = base_pos + Vector3(0.0, 25.45, 2.71)
+	body.add_child(beacon)
+	_rgb_neon_items.append({"mat": b_mat, "light": null, "phase": fmod(base_phase + 0.85, 1.0), "speed": 0.11})
+
+	# 4 soft shadowless RGB wall-wash OmniLight3Ds painting the pink Art Deco stucco facades!
+	var wash_spots := [
+		[Vector3(0.0, 10.2, 8.2), 0.00],    # Front facade (Ocean Beach side)
+		[Vector3(0.0, 10.2, -8.8), 0.32],   # Back facade (city street side, seen in user screenshots!)
+		[Vector3(-8.4, 10.2, 0.0), 0.55],   # West facade
+		[Vector3(8.4, 10.2, 0.0), 0.78],    # East facade
+	]
+	for ws: Array in wash_spots:
+		var lt := OmniLight3D.new()
+		lt.position = base_pos + (ws[0] as Vector3)
+		lt.omni_range = 17.5
+		lt.light_energy = 1.85
+		lt.shadow_enabled = false
+		var wph: float = fmod(base_phase + float(ws[1]), 1.0)
+		lt.light_color = Color.from_hsv(wph, 0.82, 1.0)
+		body.add_child(lt)
+		_rgb_neon_items.append({"mat": null, "light": lt, "phase": wph, "speed": 0.075})
+
 func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, accent_col: Color, awning_col: Color, h: float, has_medallions: bool) -> void:
 	# Iconic Miami / Vice City Art Deco Beachfront Hotel (like Deacon Hotel & Ocean View Hotel in Images 2 & 3!)
 	var body := StaticBody3D.new()
@@ -780,24 +1095,40 @@ func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, acce
 	var d := 19.0
 	var base_pos := Vector3(center.x, 0.22, center.z - 2.0)
 
-	# Use real Thrixel 3D GLB Beachfront Hotel model when available!
+	# Use real Thrixel 3D GLB Beachfront Hotel model with exact-aligned RGB Vice City neon lighting!
 	var glb_hotel := GameManager.load_glb_runtime("res://assets/models/thrixel/hotel_thrixel.glb", 26.0, "y", true)
 	if glb_hotel != null:
 		glb_hotel.position = Vector3(base_pos.x, base_pos.y, base_pos.z)
 		body.add_child(glb_hotel)
+		# Properly aligned dark fascia sign right on the real front entrance canopy (z=+4.68 instead of floating +10.5!)
+		var h_sboard := MeshInstance3D.new()
+		var hsbm := BoxMesh.new()
+		hsbm.size = Vector3(5.6, 0.76, 0.18)
+		h_sboard.mesh = hsbm
+		var hsm := StandardMaterial3D.new()
+		hsm.albedo_color = Color(0.14, 0.10, 0.18)
+		hsm.roughness = 0.42
+		h_sboard.material_override = hsm
+		h_sboard.position = Vector3(base_pos.x, base_pos.y + 4.35, base_pos.z + 4.72)
+		body.add_child(h_sboard)
 		var sign_g := Label3D.new()
 		sign_g.text = title
-		sign_g.font_size = 54
-		sign_g.modulate = Color(1.0, 0.88, 0.72)
+		sign_g.font_size = 56
+		sign_g.pixel_size = 0.0085
+		sign_g.modulate = Color(1.0, 0.90, 0.76)
 		sign_g.outline_size = 10
-		sign_g.outline_modulate = Color(0.28, 0.12, 0.12)
-		sign_g.position = Vector3(base_pos.x, base_pos.y + 4.8, base_pos.z + 10.5)
+		sign_g.outline_modulate = Color(0.28, 0.08, 0.22)
+		sign_g.position = Vector3(base_pos.x, base_pos.y + 4.35, base_pos.z + 4.86)
 		body.add_child(sign_g)
+		# Exact-aligned RGB neon outline & soft color-cycling wall wash lights around hotel_thrixel.glb!
+		var hotel_phase := fmod(absf(center.x * 0.025 + 0.15), 1.0)
+		_attach_hotel_rgb_lights(body, base_pos, hotel_phase)
+		# Accurate collision box matching real measured GLB footprint (10.85 x 26.0 x 11.19)
 		var col_g := CollisionShape3D.new()
 		var sh_g := BoxShape3D.new()
-		sh_g.size = Vector3(24.0, 18.0, 18.0)
+		sh_g.size = Vector3(10.2, 20.0, 10.4)
 		col_g.shape = sh_g
-		col_g.position = Vector3(base_pos.x, base_pos.y + 9.0, base_pos.z)
+		col_g.position = Vector3(base_pos.x, base_pos.y + 10.0, base_pos.z - 0.1)
 		body.add_child(col_g)
 		add_child(body)
 		return
