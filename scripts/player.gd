@@ -45,6 +45,10 @@ var _action_anim_timer: float = 0.0
 var _cam_view_mode: int = 0 # 0 = far, 1 = close (toggle with V)
 var _v_pressed_last: bool = false
 var _is_carjacking: bool = false
+var _skeleton: Skeleton3D = null
+var _bone_ids: Dictionary = {}
+var _was_on_floor_anim: bool = true
+var _land_squash: float = 0.0
 
 var cam_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -91,6 +95,12 @@ func _build_character_visuals() -> void:
 	if glb_hero != null:
 		glb_hero.rotation.y = PI
 		body_root.add_child(glb_hero)
+		_skeleton = GameManager.find_skeleton(glb_hero)
+		if _skeleton != null:
+			for bname in ["Hips", "Spine", "Spine1", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm"]:
+				var idx := _skeleton.find_bone(bname)
+				if idx != -1:
+					_bone_ids[bname] = idx
 		anim_player = GameManager.attach_external_animations(glb_hero, {
 			"Idle": "res://assets/models/animations/m_idle.glb",
 			"Walk": "res://assets/models/animations/m_walk_swagger.glb",
@@ -722,6 +732,58 @@ func _try_enter_nearest_vehicle() -> void:
 			best_veh = v
 	if best_veh:
 		enter_vehicle(best_veh)
+
+func _process(delta: float) -> void:
+	if is_in_vehicle or GameManager.is_wasted or _skeleton == null:
+		return
+	var on_fl := is_on_floor()
+	if not _was_on_floor_anim and on_fl:
+		_land_squash = 1.0
+	_was_on_floor_anim = on_fl
+	_land_squash = lerpf(_land_squash, 0.0, 9.5 * delta)
+	if not on_fl:
+		_apply_jump_animation()
+	elif _land_squash > 0.04:
+		var sq := _land_squash
+		_set_hero_bone("Spine1", Vector3(0.22 * sq, 0.0, 0.0))
+		_set_hero_bone("LeftUpLeg", Vector3(-0.42 * sq, 0.0, 0.0))
+		_set_hero_bone("RightUpLeg", Vector3(-0.42 * sq, 0.0, 0.0))
+		_set_hero_bone("LeftLeg", Vector3(0.62 * sq, 0.0, 0.0))
+		_set_hero_bone("RightLeg", Vector3(0.62 * sq, 0.0, 0.0))
+		body_root.position.y = lerpf(body_root.position.y, -0.18 * sq, 18.0 * delta)
+
+func _set_hero_bone(bname: String, euler: Vector3) -> void:
+	if _skeleton == null or not _bone_ids.has(bname):
+		return
+	var idx: int = _bone_ids[bname]
+	var base_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion().normalized()
+	_skeleton.set_bone_pose_rotation(idx, (base_q * Quaternion.from_euler(euler)).normalized())
+
+func _apply_jump_animation() -> void:
+	# Athletic GTA-style jump: rising knee-tuck + arms thrown up -> descending ready landing pose!
+	var rising := clampf(velocity.y / 6.0, -1.0, 1.0)
+	if rising > 0.05:
+		var r := rising
+		_set_hero_bone("Spine1", Vector3(0.18 * r, 0.0, 0.0))
+		_set_hero_bone("LeftUpLeg", Vector3(-0.98 * r, 0.0, -0.06))
+		_set_hero_bone("LeftLeg", Vector3(1.18 * r, 0.0, 0.0))
+		_set_hero_bone("RightUpLeg", Vector3(0.24 * r, 0.0, 0.06))
+		_set_hero_bone("RightLeg", Vector3(0.32 * r, 0.0, 0.0))
+		_set_hero_bone("LeftArm", Vector3(-1.45 * r, 0.0, -0.35))
+		_set_hero_bone("RightArm", Vector3(-1.15 * r, 0.0, 0.35))
+		_set_hero_bone("LeftForeArm", Vector3(-0.55, 0.0, 0.0))
+		_set_hero_bone("RightForeArm", Vector3(-0.55, 0.0, 0.0))
+	else:
+		var f := clampf(-rising, 0.0, 1.0)
+		_set_hero_bone("Spine1", Vector3(-0.08 * f, 0.0, 0.0))
+		_set_hero_bone("LeftUpLeg", Vector3(-0.32 * f, 0.0, -0.08))
+		_set_hero_bone("LeftLeg", Vector3(0.45 * f, 0.0, 0.0))
+		_set_hero_bone("RightUpLeg", Vector3(-0.22 * f, 0.0, 0.08))
+		_set_hero_bone("RightLeg", Vector3(0.32 * f, 0.0, 0.0))
+		_set_hero_bone("LeftArm", Vector3(-0.65, 0.0, -0.68 * f))
+		_set_hero_bone("RightArm", Vector3(-0.65, 0.0, 0.68 * f))
+		_set_hero_bone("LeftForeArm", Vector3(-0.45, 0.0, 0.0))
+		_set_hero_bone("RightForeArm", Vector3(-0.45, 0.0, 0.0))
 
 func enter_vehicle(veh: CharacterBody3D) -> void:
 	if _is_carjacking:

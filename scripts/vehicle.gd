@@ -1315,6 +1315,10 @@ func _compute_traffic_ai(delta: float) -> Vector2:
 		var hit_pos: Vector3 = hit_c["position"]
 		var hit_obj = hit_c["collider"]
 		var clear_dist := origin.distance_to(hit_pos)
+		# Occasional reckless NPC driver fails to brake for a pedestrian & bumps them into a ragdoll tumble (no NPC crash sound!)
+		if hit_obj != null and hit_obj.is_in_group("pedestrians"):
+			if (int(get_instance_id()) + int(Time.get_ticks_msec() / 4000)) % 3 == 0:
+				return Vector2(0.58, 0.0)
 		# Honk real horn when blocked by the player or player's car!
 		var blocked_by_player := false
 		if hit_obj != null:
@@ -1354,10 +1358,10 @@ func _compute_traffic_ai(delta: float) -> Vector2:
 		var cross_y := fwd.cross(desired).y
 		var steer_cmd := clampf(cross_y * 2.5, -1.0, 1.0)
 		var corner_speed := npc_cruise_speed * (0.58 if absf(steer_cmd) > 0.45 else 1.0)
-		var throttle_cmd := 0.62 if current_speed < corner_speed else 0.08
+		var throttle_cmd := 0.62 if current_speed < corner_speed else -0.05
 		return Vector2(throttle_cmd, steer_cmd)
 
-	var throttle := 0.56 if current_speed < npc_cruise_speed else 0.08
+	var throttle := 0.56 if current_speed < npc_cruise_speed else -0.05
 	return Vector2(throttle, 0.0)
 
 func _compute_police_chase_ai(_delta: float) -> Vector2:

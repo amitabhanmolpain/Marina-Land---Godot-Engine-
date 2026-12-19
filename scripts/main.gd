@@ -86,6 +86,31 @@ func _ready() -> void:
 		nv.npc_wp_idx = next_idx
 		nv.current_speed = 9.0
 
+	# 4b. Inner Ocean Drive & Midtown Loop (4 extra live NPC drivers cruising right past spawn & hotels!)
+	var inner_loop: Array[Vector3] = [
+		Vector3(0.0, 0.02, 52.0),
+		Vector3(0.0, 0.02, 0.0),
+		Vector3(52.0, 0.02, 0.0),
+		Vector3(52.0, 0.02, 52.0),
+	]
+	var inner_cars := [
+		["race", 0, Color(0.98, 0.42, 0.14)],
+		["super", 1, Color(0.95, 0.10, 0.16)],
+		["porsche", 2, Color(0.18, 0.72, 0.92)],
+		["super", 3, Color(0.96, 0.80, 0.12)],
+	]
+	for ic in inner_cars:
+		var si: int = ic[1]
+		var ni: int = (si + 1) % inner_loop.size()
+		var sp_i: Vector3 = inner_loop[si]
+		var dv_i := (inner_loop[ni] - sp_i).normalized()
+		var yaw_i := atan2(-dv_i.x, -dv_i.z)
+		var nv_i := _spawn_vehicle(ic[0], sp_i, yaw_i, ic[2], true)
+		nv_i.npc_waypoints = inner_loop
+		nv_i.npc_wp_idx = ni
+		nv_i.npc_cruise_speed = 11.5
+		nv_i.current_speed = 8.5
+
 	# 5. Realistic Performing Workers inside & around buildings (STRICTLY GENDER-MATCHED models + voices!)
 	_spawn_worker(Vector3(26.0, 0.36, 22.0), "receptionist", "male")   # Roger inside Ocean View Hotel
 	_spawn_worker(Vector3(-26.0, 0.36, -30.0), "barista", "female")    # Michelle inside Vice Coast Cafe
@@ -192,6 +217,16 @@ func _ready() -> void:
 	_spawn_worker(Vector3(-14.0, 0.12, 166.0), "dancer", "female", true)
 	_spawn_worker(Vector3(44.0, 0.12, 170.0), "dancer", "female", true)
 	_spawn_worker(Vector3(76.0, 0.12, 169.5), "dancer", "female", true)
+	# Shopkeepers, performers & chatting locals filling ALL 3 beachfront hotel plazas (no empty grey lots!)
+	for hx in [-26.0, 26.0, 78.0]:
+		_spawn_worker(Vector3(hx, 0.25, 91.5), "barista", "female")
+		_spawn_worker(Vector3(hx - 6.0, 0.25, 90.0), "dancer", "female")
+		var c1 := _spawn_worker(Vector3(hx + 6.5, 0.25, 89.0), "chat", "male")
+		var c2 := _spawn_worker(Vector3(hx + 8.0, 0.25, 89.2), "chat", "female")
+		c1.chat_face_pos = c2.global_position
+		c2.chat_face_pos = c1.global_position
+		_spawn_pedestrian(Vector3(hx - 12.0, 0.25, 68.0), false)
+		_spawn_pedestrian(Vector3(hx + 12.0, 0.25, 68.0), false)
 	for b in range(16):
 		var bx := randf_range(-56.0, 108.0)
 		var bz := randf_range(150.0, 206.0)

@@ -470,10 +470,11 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	_build_street_props(Vector3(center.x - corner_off + 2.2, 0.22, center.z + corner_off - 0.2))
 	_build_street_props(Vector3(center.x + corner_off - 2.2, 0.22, center.z - corner_off + 0.2))
 	# Sidewalk outdoor patio table & planter box to make avenues feel vibrant and lived-in
-	var patio := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.65, "max_xz", true)
-	if patio != null:
-		patio.position = Vector3(center.x + corner_off - 2.0, 0.22, center.z + corner_off - 5.2)
-		add_child(patio)
+	if gz != 1:
+		var patio := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.65, "max_xz", true)
+		if patio != null:
+			patio.position = Vector3(center.x + corner_off - 2.0, 0.22, center.z + corner_off - 5.2)
+			add_child(patio)
 	var fl_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.4, "max_xz", true)
 	if fl_planter != null:
 		fl_planter.position = Vector3(center.x + 6.5, 0.22, center.z + corner_off - 0.4)
@@ -506,14 +507,17 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 		_build_enterable_building(center, "OCEAN DRIVE GARAGE", Color(0.96, 0.90, 0.78), Color(1.0, 0.72, 0.20), "garage", "COLLECT GARAGE BONUS (+$500)")
 		return
 
-	# Iconic Vice City Art Deco Beachfront Hotel Row facing the grassy park & Ocean Beach (gz == 1)!
+	# Iconic Vice City Art Deco Beachfront Hotel Row + bustling flank shops, patio cafes & greenery (fills empty slabs!)
 	if gz == 1:
 		if gx == -1:
 			_build_art_deco_hotel(center, "THE COLONY", Color(0.98, 0.94, 0.88), Color(0.92, 0.28, 0.24), Color(0.18, 0.76, 0.72), 11.5, true)
+			_build_plaza_shops_and_life(center, "GELATO BAR", Color(1.0, 0.82, 0.86), Color(0.18, 0.88, 0.84), "SURF & GEAR", Color(0.80, 0.94, 0.92), Color(1.0, 0.44, 0.68))
 		elif gx == 0:
 			_build_art_deco_hotel(center, "DEACON HOTEL", Color(0.96, 0.84, 0.80), Color(0.98, 0.56, 0.44), Color(0.20, 0.78, 0.74), 16.5, false)
+			_build_plaza_shops_and_life(center, "PALM PIZZA", Color(0.98, 0.90, 0.78), Color(1.0, 0.56, 0.22), "BEACH SHOP", Color(0.88, 0.84, 0.96), Color(0.96, 0.36, 0.78))
 		else:
 			_build_art_deco_hotel(center, "OCEAN VIEW", Color(0.94, 0.95, 0.84), Color(0.92, 0.54, 0.34), Color(0.16, 0.74, 0.68), 18.0, false)
+			_build_plaza_shops_and_life(center, "MARINA CAFE", Color(0.82, 0.94, 0.88), Color(0.20, 0.88, 0.80), "SUNSET BAR", Color(0.98, 0.84, 0.78), Color(1.0, 0.48, 0.34))
 		return
 
 	# North-East Urban Architectural Apartment Block (real CC0 1K Photogrammetry Urban Facades + Shade Trees!)
@@ -540,6 +544,234 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	for off in bungalow_offsets:
 		var bpos := Vector3(center.x + off.x, 0.22, center.z + off.y)
 		_build_vice_bungalow(bpos)
+
+func _build_plaza_shops_and_life(center: Vector3, shop_l: String, wall_l: Color, neon_l: Color, shop_r: String, wall_r: Color, neon_r: Color) -> void:
+	# Fill the huge open concrete corners flanking every Art Deco beachfront hotel with cozy pastel shops, cafes & shade trees!
+	_build_coastal_shop(center + Vector3(-11.8, 0.22, 7.6), shop_l, wall_l, neon_l)
+	_build_coastal_shop(center + Vector3(11.8, 0.22, 7.6), shop_r, wall_r, neon_r)
+	# Extra outdoor patio cafe sets & espresso cart in the sunny hotel plaza
+	for p_off in [Vector3(-12.2, 0.22, -7.8), Vector3(12.2, 0.22, -7.8), Vector3(-6.2, 0.22, 13.8), Vector3(6.2, 0.22, 13.8)]:
+		var patio_set := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.75, "max_xz", true)
+		if patio_set != null:
+			patio_set.position = center + p_off
+			add_child(patio_set)
+	# Shade trees & lush coastal shrubs framing the sides of the hotel
+	for t_off in [Vector3(-12.8, 0.22, -12.6), Vector3(12.8, 0.22, -12.6)]:
+		var itree := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 6.2, "y", true)
+		if itree != null:
+			itree.position = center + t_off
+			add_child(itree)
+	for s_off in [Vector3(-6.5, 0.22, -11.5), Vector3(6.5, 0.22, -11.5), Vector3(-15.5, 0.22, 0.0), Vector3(15.5, 0.22, 0.0)]:
+		var shrub := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", 1.8, "y", true)
+		if shrub != null:
+			shrub.position = center + s_off
+			add_child(shrub)
+	# Cozy plaza street-performer wooden kiosk cart on the front edge
+	var kiosk := GameManager.load_glb_runtime("res://assets/models/godot_free/CoffeeCart_01.glb", 2.25, "max_xz", true)
+	if kiosk != null:
+		kiosk.position = center + Vector3(0.0, 0.22, 12.2)
+		add_child(kiosk)
+
+func _build_coastal_shop(pos: Vector3, title: String, wall_col: Color, accent_col: Color) -> void:
+	var root := StaticBody3D.new()
+	root.position = pos
+	var w := 9.2
+	var d := 7.6
+	var h := 4.4
+
+	var col := CollisionShape3D.new()
+	var csh := BoxShape3D.new()
+	csh.size = Vector3(w, h, d)
+	col.shape = csh
+	col.position = Vector3(0.0, h * 0.5, 0.0)
+	root.add_child(col)
+
+	var wmat := StandardMaterial3D.new()
+	var stucco := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_diff.jpg")
+	if stucco:
+		wmat.albedo_texture = stucco
+		wmat.uv1_triplanar = true
+		wmat.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	wmat.albedo_color = wall_col
+	wmat.roughness = 0.72
+
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = Color(0.96, 0.95, 0.94)
+	trim.roughness = 0.45
+
+	var awning_mat := StandardMaterial3D.new()
+	awning_mat.albedo_color = accent_col.darkened(0.18)
+	awning_mat.roughness = 0.55
+
+	var glow_win := StandardMaterial3D.new()
+	glow_win.albedo_color = Color(0.95, 0.72, 0.38)
+	glow_win.emission_enabled = true
+	glow_win.emission = Color(1.0, 0.66, 0.24)
+	glow_win.emission_energy_multiplier = 0.58
+	glow_win.roughness = 0.16
+
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color(0.18, 0.16, 0.20)
+	frame_mat.roughness = 0.42
+	frame_mat.metallic = 0.35
+
+	var door_mat := StandardMaterial3D.new()
+	door_mat.albedo_color = Color(0.36, 0.20, 0.12)
+	door_mat.roughness = 0.58
+
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w, h, d)
+	body.mesh = bm
+	body.position = Vector3(0.0, h * 0.5, 0.0)
+	body.material_override = wmat
+	root.add_child(body)
+
+	# Stepped coastal roof cornice + glowing subtle accent strip
+	var cornice := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(w + 0.6, 0.42, d + 0.6)
+	cornice.mesh = cm
+	cornice.position = Vector3(0.0, h + 0.21, 0.0)
+	cornice.material_override = trim
+	root.add_child(cornice)
+
+	var neon := MeshInstance3D.new()
+	var nm := BoxMesh.new()
+	nm.size = Vector3(w + 0.7, 0.12, d + 0.7)
+	neon.mesh = nm
+	neon.position = Vector3(0.0, h + 0.44, 0.0)
+	var nmat := StandardMaterial3D.new()
+	nmat.albedo_color = accent_col
+	nmat.emission_enabled = true
+	nmat.emission = accent_col
+	nmat.emission_energy_multiplier = 1.25
+	neon.material_override = nmat
+	root.add_child(neon)
+
+	# Front & back framed storefront windows with dark mullions
+	var fwm := BoxMesh.new()
+	fwm.size = Vector3(2.4, 1.85, 0.12)
+	var wf_border := BoxMesh.new()
+	wf_border.size = Vector3(2.62, 2.08, 0.10)
+	var mull_v := BoxMesh.new()
+	mull_v.size = Vector3(0.10, 1.88, 0.18)
+	var mull_h := BoxMesh.new()
+	mull_h.size = Vector3(2.44, 0.10, 0.18)
+	for z_dir in [1.0, -1.0]:
+		var wz: float = z_dir * (d * 0.5 + 0.06)
+		for side_s in [-1.0, 1.0]:
+			var wx: float = side_s * 2.45
+			var fr := MeshInstance3D.new()
+			fr.mesh = wf_border
+			fr.position = Vector3(wx, 1.85, wz - z_dir * 0.02)
+			fr.material_override = frame_mat
+			root.add_child(fr)
+			var fw := MeshInstance3D.new()
+			fw.mesh = fwm
+			fw.position = Vector3(wx, 1.85, wz)
+			fw.material_override = glow_win
+			root.add_child(fw)
+			var mv := MeshInstance3D.new()
+			mv.mesh = mull_v
+			mv.position = Vector3(wx, 1.85, wz)
+			mv.material_override = frame_mat
+			root.add_child(mv)
+			var mh := MeshInstance3D.new()
+			mh.mesh = mull_h
+			mh.position = Vector3(wx, 1.85, wz)
+			mh.material_override = frame_mat
+			root.add_child(mh)
+
+	# Side framed storefront windows so shops look detailed from every angle
+	var swm := BoxMesh.new()
+	swm.size = Vector3(0.12, 1.75, 2.8)
+	var sw_border := BoxMesh.new()
+	sw_border.size = Vector3(0.10, 1.98, 3.04)
+	var smull_v := BoxMesh.new()
+	smull_v.size = Vector3(0.18, 1.78, 0.10)
+	for x_dir in [-1.0, 1.0]:
+		var sx: float = x_dir * (w * 0.5 + 0.06)
+		var sfr := MeshInstance3D.new()
+		sfr.mesh = sw_border
+		sfr.position = Vector3(sx - x_dir * 0.02, 1.95, 0.0)
+		sfr.material_override = frame_mat
+		root.add_child(sfr)
+		var sw := MeshInstance3D.new()
+		sw.mesh = swm
+		sw.position = Vector3(sx, 1.95, 0.0)
+		sw.material_override = glow_win
+		root.add_child(sw)
+		var smv := MeshInstance3D.new()
+		smv.mesh = smull_v
+		smv.position = Vector3(sx, 1.95, 0.0)
+		smv.material_override = frame_mat
+		root.add_child(smv)
+
+	# Framed wooden entry door + brass handle
+	var d_frame := MeshInstance3D.new()
+	var dfm := BoxMesh.new()
+	dfm.size = Vector3(1.72, 2.68, 0.14)
+	d_frame.mesh = dfm
+	d_frame.position = Vector3(0.0, 1.34, d * 0.5 + 0.04)
+	d_frame.material_override = frame_mat
+	root.add_child(d_frame)
+
+	var door := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(1.48, 2.52, 0.18)
+	door.mesh = dm
+	door.position = Vector3(0.0, 1.26, d * 0.5 + 0.08)
+	door.material_override = door_mat
+	root.add_child(door)
+
+	var handle := MeshInstance3D.new()
+	var hm := BoxMesh.new()
+	hm.size = Vector3(0.08, 0.28, 0.10)
+	handle.mesh = hm
+	handle.position = Vector3(0.46, 1.18, d * 0.5 + 0.20)
+	var hmat := StandardMaterial3D.new()
+	hmat.albedo_color = Color(0.92, 0.76, 0.32)
+	hmat.metallic = 0.85
+	hmat.roughness = 0.25
+	handle.material_override = hmat
+	root.add_child(handle)
+
+	var awning := MeshInstance3D.new()
+	var am := BoxMesh.new()
+	am.size = Vector3(w - 0.6, 0.18, 1.75)
+	awning.mesh = am
+	awning.position = Vector3(0.0, 3.05, d * 0.5 + 0.85)
+	awning.rotation_degrees.x = 12.0
+	awning.material_override = awning_mat
+	root.add_child(awning)
+
+	# Bold dark fascia signboard so shop titles pop clearly against pastel stucco
+	var sboard := MeshInstance3D.new()
+	var sbm := BoxMesh.new()
+	sbm.size = Vector3(5.6, 0.78, 0.16)
+	sboard.mesh = sbm
+	sboard.position = Vector3(0.0, 3.78, d * 0.5 + 0.14)
+	sboard.material_override = frame_mat
+	root.add_child(sboard)
+
+	var sign_lbl := Label3D.new()
+	sign_lbl.text = title
+	sign_lbl.font_size = 56
+	sign_lbl.pixel_size = 0.0085
+	sign_lbl.modulate = accent_col.lightened(0.38)
+	sign_lbl.outline_size = 10
+	sign_lbl.position = Vector3(0.0, 3.78, d * 0.5 + 0.25)
+	root.add_child(sign_lbl)
+
+	# Sidewalk planters tucked neatly against storefront wall (clear of café patio chairs)
+	for px in [-3.1, 3.1]:
+		var pl := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.15, "max_xz", true)
+		if pl != null:
+			pl.position = Vector3(px, 0.0, d * 0.5 + 0.72)
+			root.add_child(pl)
+
+	add_child(root)
 
 func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, accent_col: Color, awning_col: Color, h: float, has_medallions: bool) -> void:
 	# Iconic Miami / Vice City Art Deco Beachfront Hotel (like Deacon Hotel & Ocean View Hotel in Images 2 & 3!)
