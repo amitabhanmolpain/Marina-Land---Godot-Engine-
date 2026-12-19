@@ -31,8 +31,8 @@ var current_vehicle: CharacterBody3D = null
 var city_world: Node3D = null
 var main_scene: Node3D = null
 
-var time_of_day: float = 9.5  # Permanent Bright Sunny California Morning (09:30 AM)
-var time_scale: float = 0.0   # Locked to crisp sunny morning
+var time_of_day: float = 17.75 # Golden Early Evening (5:45 PM) — warm vibrant sunset sky, still bright!
+var time_scale: float = 0.0   # Locked to golden early evening
 var current_district: String = "OCEAN DRIVE — MARINA LAND"
 var interactable_spots: Array[Dictionary] = []
 var selected_starter_car: String = "super"
@@ -238,7 +238,10 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
 var _sfx_streams: Dictionary = {}
 var _engine_loop_wav: AudioStreamWAV = null
+var _engine_streams: Dictionary = {}
+var _passby_wav: AudioStreamWAV = null
 var _ocean_loop_wav: AudioStreamWAV = null
+var _music_player: AudioStreamPlayer = null
 var _dialogue_player: AudioStreamPlayer = null
 
 func _ready() -> void:
@@ -306,16 +309,44 @@ func _setup_procedural_audio() -> void:
 	_sfx_streams["cash"] = _make_tone_chirp(0.18, 880.0, 1320.0, 0.42)
 	_sfx_streams["checkpoint"] = _make_tone_chirp(0.24, 520.0, 1040.0, 0.48)
 	_sfx_streams["wasted"] = _make_tone_chirp(0.8, 180.0, 62.0, 0.65)
-	# Real Engine Loop + Seamless Ambient Ocean Surf Loop
+	# Distinct Supercar Engine Loops (Ferrari flat-plane V8, Lamborghini V12, Porsche flat-6) + Pass-by Whoosh!
 	var eng_real := _load_wav_runtime("res://assets/audio/sfx/engine.wav", true)
 	_engine_loop_wav = eng_real if eng_real != null else _make_engine_loop_wav()
+	# Use the clean real recorded engine.wav across all 3 cars with distinct pitch/EQ/gear profiles (no ugly synth loops!)
+	_engine_streams["super"] = _engine_loop_wav
+	_engine_streams["super_hi"] = _engine_loop_wav
+	_engine_streams["race"] = _engine_loop_wav
+	_engine_streams["race_hi"] = _engine_loop_wav
+	_engine_streams["porsche"] = _engine_loop_wav
+	_engine_streams["porsche_hi"] = _engine_loop_wav
+	_engine_streams["startup_super"] = _load_wav_runtime("res://assets/audio/sfx/engine.wav", false)
+	_engine_streams["startup_race"] = _load_wav_runtime("res://assets/audio/sfx/engine.wav", false)
+	_engine_streams["startup_porsche"] = _load_wav_runtime("res://assets/audio/sfx/engine.wav", false)
+	_engine_streams["road_roll"] = _load_wav_runtime("res://assets/audio/sfx/passby_whoosh.wav", true)
+	_passby_wav = _load_wav_runtime("res://assets/audio/sfx/passby_whoosh.wav", false)
 	_ocean_loop_wav = _make_ocean_surf_wav()
 	_dialogue_player = AudioStreamPlayer.new()
 	_dialogue_player.volume_db = -1.0
 	add_child(_dialogue_player)
+	# Lush Vice City sunset chillwave background music loop!
+	var bg_wav := _load_wav_runtime("res://assets/audio/music/marina_land_bg.wav", true)
+	if bg_wav != null:
+		_music_player = AudioStreamPlayer.new()
+		_music_player.stream = bg_wav
+		_music_player.volume_db = -14.5
+		add_child(_music_player)
+		_music_player.play()
 
 func get_ocean_loop_stream() -> AudioStreamWAV:
 	return _ocean_loop_wav
+
+func get_car_engine_stream(vtype: String) -> AudioStreamWAV:
+	if _engine_streams.has(vtype):
+		return _engine_streams[vtype]
+	return _engine_loop_wav
+
+func get_passby_stream() -> AudioStreamWAV:
+	return _passby_wav
 
 func _make_ocean_surf_wav() -> AudioStreamWAV:
 	var mix_rate := 22050
@@ -357,6 +388,17 @@ func play_dialogue(speaker: String, text: String, mp3_res_path: String) -> void:
 
 func get_engine_loop_stream() -> AudioStreamWAV:
 	return _engine_loop_wav
+
+func get_car_engine_pair(vtype: String) -> Dictionary:
+	var lo: AudioStreamWAV = _engine_streams.get(vtype, _engine_loop_wav)
+	var hi: AudioStreamWAV = _engine_streams.get(vtype + "_hi", lo)
+	return {"low": lo, "high": hi}
+
+func get_car_startup_stream(vtype: String) -> AudioStreamWAV:
+	return _engine_streams.get("startup_" + vtype, null)
+
+func get_road_roll_stream() -> AudioStreamWAV:
+	return _engine_streams.get("road_roll", null)
 
 func _make_engine_loop_wav() -> AudioStreamWAV:
 	var mix_rate := 22050

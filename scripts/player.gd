@@ -42,6 +42,9 @@ var _walk_amp: float = 0.0
 var _step_timer: float = 0.0
 var _action_anim: String = ""
 var _action_anim_timer: float = 0.0
+var _cam_view_mode: int = 0 # 0 = far, 1 = close (toggle with V)
+var _v_pressed_last: bool = false
+var _is_carjacking: bool = false
 
 var cam_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -483,12 +486,16 @@ func _physics_process(delta: float) -> void:
 				if push_dir.length() > 0.05:
 					collider.apply_push(push_dir.normalized() * clampf(p_speed * 0.45, 1.5, 4.0))
 
-	# Camera update (over-the-shoulder zoom when aiming)
+	# Camera update (V toggles closer vs far view!)
+	var v_now := Input.is_physical_key_pressed(KEY_V)
+	if v_now and not _v_pressed_last:
+		_cam_view_mode = (_cam_view_mode + 1) % 2
+	_v_pressed_last = v_now
 	cam_pivot.rotation.y = cam_yaw
 	cam_pivot.rotation.x = cam_pitch
-	var target_len := 2.25 if is_aiming else 4.6
-	var target_fov := 54.0 if is_aiming else 72.0
-	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_len, 10.0 * delta)
+	var target_len := 2.85 if _cam_view_mode == 1 else (2.25 if is_aiming else 5.0)
+	var target_fov := 62.0 if _cam_view_mode == 1 else (54.0 if is_aiming else 72.0)
+	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_len, 9.0 * delta)
 	camera.fov = lerpf(camera.fov, target_fov, 10.0 * delta)
 	spring_arm.position.x = lerpf(spring_arm.position.x, 0.65 if is_aiming else 0.42, 10.0 * delta)
 
@@ -716,6 +723,44 @@ func _try_enter_nearest_vehicle() -> void:
 		enter_vehicle(best_veh)
 
 func enter_vehicle(veh: CharacterBody3D) -> void:
+	if _is_carjacking:
+		return
+	var has_npc_driver: bool = (veh.is_ai_traffic or is_instance_valid(veh.npc_driver_node))
+	if has_npc_driver:
+		# GTA-style carjack: pull the NPC driver down out of the car before getting in!
+		_is_carjacking = true
+		veh.is_ai_traffic = false
+		veh.current_speed = 0.0
+		var door_pos: Vector3 = veh.global_position - veh.global_transform.basis.x * 1.95
+		global_position = Vector3(door_pos.x, veh.global_position.y + 0.15, door_pos.z)
+		body_root.look_at(Vector3(veh.global_position.x, global_position.y, veh.global_position.z), Vector3.UP)
+		_action_anim = "Work"
+		_action_anim_timer = 0.55
+		GameManager.play_sfx("car_door", 0.90, -8.0)
+
+		# Eject visible NPC driver stumbling onto the road & scolding you via Edge TTS
+		if is_instance_valid(veh.npc_driver_node):
+			var ejected: Node3D = veh.npc_driver_node
+			veh.npc_driver_node = null
+			var w_pos := veh.global_position - veh.global_transform.basis.x * 2.55 + Vector3(0.0, 0.05, 0.0)
+			ejected.get_parent().remove_child(ejected)
+			GameManager.main_scene.add_child(ejected)
+			ejected.global_position = w_pos
+			ejected.scale = Vector3.ONE
+			var tw := create_tween()
+			tw.tween_property(ejected, "global_position", w_pos - veh.global_transform.basis.x * 1.2, 0.35)
+			tw.parallel().tween_property(ejected, "rotation:x", -PI * 0.48, 0.35)
+			get_tree().create_timer(3.2).timeout.connect(func():
+				if is_instance_valid(ejected):
+					ejected.queue_free()
+			)
+		if veh.has_method("scold_player"):
+			veh.scold_player()
+		await get_tree().create_timer(0.45).timeout
+		_is_carjacking = false
+		if not is_instance_valid(veh) or veh.is_destroyed:
+			return
+
 	is_in_vehicle = true
 	current_vehicle = veh
 	GameManager.current_vehicle = veh

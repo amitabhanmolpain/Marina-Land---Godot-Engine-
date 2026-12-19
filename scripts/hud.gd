@@ -318,7 +318,7 @@ func _process(delta: float) -> void:
 
 	# Speedometer & Nearby Car / Citizen Prompt
 	if is_instance_valid(GameManager.current_vehicle):
-		speed_label.text = "%d MPH" % GameManager.current_vehicle.get_speed_mph()
+		speed_label.text = "%d KM/H" % GameManager.current_vehicle.get_speed_kmh()
 		interact_prompt.visible = false
 	elif is_instance_valid(GameManager.player):
 		var prompt_text := ""

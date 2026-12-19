@@ -36,6 +36,60 @@ func _setup_ocean_audio() -> void:
 	add_child(_ocean_audio)
 	_ocean_audio.play()
 
+func _setup_coastal_atmosphere_particles() -> void:
+	# Subtle sunlit ocean mist / breeze dust motes drifting across Ocean Drive & Beach
+	var p := GPUParticles3D.new()
+	p.amount = 140
+	p.lifetime = 6.5
+	p.position = Vector3(26.0, 5.5, 55.0)
+	var pmat := ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = Vector3(95.0, 5.0, 120.0)
+	pmat.direction = Vector3(1.0, 0.08, -0.35).normalized()
+	pmat.spread = 22.0
+	pmat.initial_velocity_min = 0.6
+	pmat.initial_velocity_max = 1.8
+	pmat.gravity = Vector3.ZERO
+	pmat.scale_min = 0.05
+	pmat.scale_max = 0.12
+	p.process_material = pmat
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.18, 0.18)
+	var mm := StandardMaterial3D.new()
+	mm.albedo_color = Color(1.0, 0.96, 0.88, 0.22)
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.material = mm
+	p.draw_pass_1 = qm
+	add_child(p)
+
+	# Soft rolling shoreline sea-spray mist along Ocean Beach!
+	var mist := GPUParticles3D.new()
+	mist.amount = 75
+	mist.lifetime = 4.8
+	mist.position = Vector3(26.0, 0.8, 224.0)
+	var m_pm := ParticleProcessMaterial.new()
+	m_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m_pm.emission_box_extents = Vector3(105.0, 0.6, 5.0)
+	m_pm.direction = Vector3(0.0, 0.35, -1.0).normalized()
+	m_pm.spread = 28.0
+	m_pm.initial_velocity_min = 0.4
+	m_pm.initial_velocity_max = 1.2
+	m_pm.gravity = Vector3.ZERO
+	m_pm.scale_min = 0.6
+	m_pm.scale_max = 1.5
+	mist.process_material = m_pm
+	var m_qm := QuadMesh.new()
+	m_qm.size = Vector2(2.4, 1.2)
+	var m_mm := StandardMaterial3D.new()
+	m_mm.albedo_color = Color(0.92, 0.96, 1.0, 0.14)
+	m_mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m_mm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m_qm.material = m_mm
+	mist.draw_pass_1 = m_qm
+	add_child(mist)
+
 func _setup_environment() -> void:
 	var root := get_parent()
 	sun_light = root.get_node_or_null("SunLight")
@@ -45,53 +99,118 @@ func _setup_environment() -> void:
 		sun_light.directional_shadow_max_distance = 240.0
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun_light.shadow_bias = 0.025
-		sun_light.rotation_degrees = Vector3(-42.0, 34.0, 0.0)
-		sun_light.light_energy = 1.28
-		sun_light.light_color = Color(1.0, 0.96, 0.90)
+		# Slight golden early evening (5:45 PM) — warm vibrant sunset light, still bright and super crisp!
+		sun_light.rotation_degrees = Vector3(-16.0, 42.0, 0.0)
+		sun_light.light_energy = 1.42
+		sun_light.light_color = Color(1.0, 0.80, 0.56)
 	if world_env:
 		var env := Environment.new()
 		var sky := Sky.new()
-		var hdri_tex := GameManager.load_texture_runtime("res://assets/textures/puresky_2k.hdr")
-		if hdri_tex != null:
-			var pano := PanoramaSkyMaterial.new()
-			pano.panorama = hdri_tex
-			pano.energy_multiplier = 0.88
-			sky.sky_material = pano
-		else:
-			sky_mat = ProceduralSkyMaterial.new()
-			sky_mat.sky_top_color = Color(0.10, 0.42, 0.84)
-			sky_mat.sky_horizon_color = Color(0.66, 0.82, 0.94)
-			sky_mat.sky_curve = 0.14
-			sky_mat.ground_bottom_color = Color(0.08, 0.22, 0.34)
-			sky_mat.ground_horizon_color = Color(0.58, 0.76, 0.88)
-			sky.sky_material = sky_mat
+		var sky_shader := Shader.new()
+		sky_shader.code = """
+shader_type sky;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.5);
+	return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * noise2(p);
+		p *= 2.05;
+		a *= 0.5;
+	}
+	return v;
+}
+
+void sky() {
+	vec3 dir = normalize(EYEDIR);
+	float h = clamp(dir.y, -0.2, 1.0);
+	float t = TIME;
+
+	// Vibrant Vice City golden-hour early evening gradient (bright, warm, sunlit — NOT dark night!)
+	vec3 horizon_gold = vec3(1.00, 0.62, 0.36);
+	vec3 mid_coral = vec3(0.96, 0.44, 0.52);
+	vec3 upper_violet = vec3(0.32, 0.42, 0.78);
+	vec3 zenith_teal = vec3(0.14, 0.36, 0.68);
+
+	vec3 col = mix(horizon_gold, mid_coral, smoothstep(0.0, 0.22, h));
+	col = mix(col, upper_violet, smoothstep(0.18, 0.52, h));
+	col = mix(col, zenith_teal, smoothstep(0.46, 0.96, h));
+
+	// Low radiant evening sun disc + soft pulsing atmospheric halo
+	vec3 sun_dir = normalize(vec3(-0.62, 0.24, -0.74));
+	float sun_dot = max(dot(dir, sun_dir), 0.0);
+	float sun_pulse = 0.94 + 0.06 * sin(t * 0.65);
+	col += vec3(1.0, 0.68, 0.32) * pow(sun_dot, 8.0) * 0.52 * sun_pulse;
+	col += vec3(1.0, 0.90, 0.64) * pow(sun_dot, 120.0) * 1.45;
+	col += vec3(1.0, 0.96, 0.86) * smoothstep(0.9978, 0.9992, sun_dot) * 2.2;
+
+	// Animated drifting golden-lit tropical clouds
+	if (dir.y > 0.02) {
+		vec2 cuv = dir.xz / (dir.y + 0.18);
+		float c1 = fbm(cuv * 0.62 + vec2(t * 0.018, t * 0.008));
+		float c2 = fbm(cuv * 1.25 - vec2(t * 0.012, -t * 0.010));
+		float clouds = smoothstep(0.44, 0.78, c1 * 0.7 + c2 * 0.35) * smoothstep(0.02, 0.24, dir.y);
+		vec3 cloud_lit = mix(vec3(0.98, 0.66, 0.58), vec3(1.0, 0.90, 0.68), pow(sun_dot, 2.0));
+		vec3 cloud_shade = vec3(0.58, 0.42, 0.62);
+		vec3 cloud_col = mix(cloud_shade, cloud_lit, smoothstep(0.35, 0.78, c2 + sun_dot * 0.35));
+		col = mix(col, cloud_col, clouds * 0.68);
+	}
+
+	// Soft warm ocean bounce below horizon
+	if (dir.y < 0.0) {
+		col = mix(horizon_gold * 0.82, vec3(0.14, 0.26, 0.42), clamp(-dir.y * 4.5, 0.0, 1.0));
+	}
+	COLOR = col;
+}
+"""
+		var s_mat := ShaderMaterial.new()
+		s_mat.shader = sky_shader
+		sky.sky_material = s_mat
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.46
-		env.ambient_light_sky_contribution = 0.88
+		env.ambient_light_energy = 0.48
+		env.ambient_light_sky_contribution = 0.92
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 0.94
+		env.tonemap_exposure = 0.96
 		env.ssr_enabled = true
-		env.ssr_max_steps = 40
+		env.ssr_max_steps = 48
 		env.ssao_enabled = true
-		env.ssao_radius = 1.6
-		env.ssao_intensity = 2.0
+		env.ssao_radius = 1.8
+		env.ssao_intensity = 2.3
 		env.ssil_enabled = true
-		env.ssil_radius = 3.5
-		env.ssil_intensity = 0.65
+		env.ssil_radius = 4.0
+		env.ssil_intensity = 0.72
 		env.glow_enabled = true
-		env.glow_intensity = 0.24
+		env.glow_intensity = 0.26
 		env.glow_bloom = 0.04
-		env.glow_hdr_threshold = 1.25
+		env.glow_hdr_threshold = 1.12
 		env.adjustment_enabled = true
-		env.adjustment_contrast = 1.08
+		env.adjustment_contrast = 1.14
 		env.adjustment_saturation = 1.12
 		env.fog_enabled = true
-		env.fog_light_color = Color(0.66, 0.82, 0.94)
-		env.fog_density = 0.00028
-		env.fog_aerial_perspective = 0.65
+		env.fog_light_color = Color(0.96, 0.72, 0.58)
+		env.fog_density = 0.00038
+		env.fog_aerial_perspective = 0.78
+		env.fog_sky_affect = 0.16
 		world_env.environment = env
 
 func _process(delta: float) -> void:
@@ -148,10 +267,10 @@ func _build_vice_city() -> void:
 		asphalt_mat.normal_scale = 1.25
 	if asphalt_rgh:
 		asphalt_mat.roughness_texture = asphalt_rgh
-		asphalt_mat.roughness = 0.88
+		asphalt_mat.roughness = 0.92
 	else:
-		asphalt_mat.roughness = 0.68
-	asphalt_mat.metallic = 0.05
+		asphalt_mat.roughness = 0.82
+	asphalt_mat.metallic = 0.02
 	ground_mesh.material_override = asphalt_mat
 	ground.add_child(ground_mesh)
 
@@ -189,8 +308,8 @@ func _build_vice_city() -> void:
 	# 5. Ocean Drive Coffee Kiosk (removed fake construction props)
 	_build_coffee_stand(Vector3(-18.0, 0.22, 18.0))
 
-	# 6. Illuminated Vice City / Los Santos Coastal Billboards
-	_build_billboard(Vector3(-22.0, 0.22, -16.0), 0.35)
+	# 6. Illuminated Vice City / Los Santos Coastal Billboards (placed clear of buildings!)
+	_build_billboard(Vector3(-36.0, 0.22, 62.0), 0.35)
 	_build_billboard(Vector3(42.0, 0.0, 114.0), PI)
 
 	# 7. Sleek Glowing Street Race Ring
@@ -328,16 +447,37 @@ func _build_vice_block(gx: int, gz: int, center: Vector3, lamp_mat: StandardMate
 	sidewalk.add_child(sw_col)
 	add_child(sidewalk)
 
-	# Tropical Palm Trees, Street Lamps, Pavement Benches, Trash Bins, & Fire Hydrants along every block!
+	# Lush Vice City Street Life: Palms, Lamps, Benches, Trash Bins, Fire Hydrants, Cafe Patio Tables & Flower Planters!
 	var corner_off := BLOCK_SIZE * 0.5 - 1.4
 	_build_street_lamp(Vector3(center.x - corner_off, 0.22, center.z - corner_off), lamp_mat)
 	_build_street_lamp(Vector3(center.x + corner_off, 0.22, center.z + corner_off), lamp_mat)
 	_build_palm_tree(Vector3(center.x + corner_off, 0.22, center.z - corner_off))
 	_build_palm_tree(Vector3(center.x - corner_off, 0.22, center.z + corner_off))
+	_build_palm_tree(Vector3(center.x, 0.22, center.z - corner_off + 0.5))
 	_build_pavement_bench(Vector3(center.x, 0.22, center.z + corner_off - 0.3), 0.0)
 	_build_pavement_bench(Vector3(center.x - corner_off + 0.3, 0.22, center.z), PI * 0.5)
 	_build_street_props(Vector3(center.x - corner_off + 2.2, 0.22, center.z + corner_off - 0.2))
 	_build_street_props(Vector3(center.x + corner_off - 2.2, 0.22, center.z - corner_off + 0.2))
+	# Sidewalk outdoor patio table & planter box to make avenues feel vibrant and lived-in
+	var patio := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.65, "max_xz", true)
+	if patio != null:
+		patio.position = Vector3(center.x + corner_off - 2.0, 0.22, center.z + corner_off - 5.2)
+		add_child(patio)
+	var fl_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.4, "max_xz", true)
+	if fl_planter != null:
+		fl_planter.position = Vector3(center.x + 6.5, 0.22, center.z + corner_off - 0.4)
+		add_child(fl_planter)
+	# Fill open sidewalk gaps around every block with lush coastal greenery & extra street lamps
+	_build_street_lamp(Vector3(center.x + corner_off, 0.22, center.z), lamp_mat)
+	for gap_off in [Vector3(-corner_off + 0.6, 0.22, -6.5), Vector3(corner_off - 0.6, 0.22, 6.5)]:
+		var shrub := GameManager.load_glb_runtime("res://assets/models/godot_free/searsia_lucida.glb", 1.65, "y", true)
+		if shrub != null:
+			shrub.position = center + gap_off
+			add_child(shrub)
+	var gap_fern := GameManager.load_glb_runtime("res://assets/models/godot_free/fern_02.glb", 0.9, "y", true)
+	if gap_fern != null:
+		gap_fern.position = Vector3(center.x - 6.5, 0.22, center.z + corner_off - 0.6)
+		add_child(gap_fern)
 
 	# Lush Central Plaza Park right next to spawn (gx == -1, gz == 0)
 	if gx == -1 and gz == 0:
@@ -658,60 +798,215 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	add_wall.call(Vector3(side_w, h, wall_t), Vector3(w * 0.5 - side_w * 0.5, h * 0.5, d * 0.5), wall_mat)
 	add_wall.call(Vector3(5.2, 2.0, wall_t), Vector3(0.0, h - 1.0, d * 0.5), wall_mat) # Header above doorway
 
-	# Glowing Art Deco Roofline, Stepped Crown, Exterior Glass Windows, Entrance Canopy Awning & Planters!
+	# Proper Coastal House Architecture: Stone Plinth, Pitched Terracotta Roof, Framed Mullioned Windows, Portico & Open Double Wooden Doors!
 	var ext_glass_mat := StandardMaterial3D.new()
-	ext_glass_mat.albedo_color = Color(0.08, 0.18, 0.28)
-	ext_glass_mat.metallic = 0.90
-	ext_glass_mat.roughness = 0.06
+	ext_glass_mat.albedo_color = Color(0.54, 0.72, 0.84)
+	ext_glass_mat.metallic = 0.38
+	ext_glass_mat.roughness = 0.14
+	ext_glass_mat.emission_enabled = true
+	ext_glass_mat.emission = Color(1.0, 0.86, 0.62)
+	ext_glass_mat.emission_energy_multiplier = 0.42
 
-	var crown_b := MeshInstance3D.new()
-	var crbm := BoxMesh.new()
-	crbm.size = Vector3(9.6, 1.8, 3.2)
-	crown_b.mesh = crbm
-	crown_b.position = Vector3(0.0, h + 1.2, d * 0.5 - 1.4)
-	crown_b.material_override = wall_mat
-	b_root.add_child(crown_b)
+	var stone_plinth_mat := StandardMaterial3D.new()
+	stone_plinth_mat.albedo_color = Color(0.76, 0.71, 0.63)
+	stone_plinth_mat.roughness = 0.86
 
+	var wood_door_mat := StandardMaterial3D.new()
+	wood_door_mat.albedo_color = Color(0.36, 0.20, 0.11)
+	wood_door_mat.roughness = 0.56
+
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.88, 0.72, 0.32)
+	brass_mat.metallic = 0.90
+	brass_mat.roughness = 0.26
+
+	var roof_mat := StandardMaterial3D.new()
+	var roof_tex := GameManager.load_texture_runtime("res://assets/textures/ph_roof_diff.jpg")
+	if roof_tex:
+		roof_mat.albedo_texture = roof_tex
+		roof_mat.uv1_triplanar = true
+		roof_mat.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	roof_mat.albedo_color = Color(0.82, 0.38, 0.28)
+	roof_mat.roughness = 0.78
+
+	# Wrap-around stone plinth base
+	for plinth_cfg in [
+		[Vector3(w + 0.4, 0.68, 0.72), Vector3(0.0, 0.34, -d * 0.5 - 0.1)],
+		[Vector3(0.72, 0.68, d + 0.4), Vector3(-w * 0.5 - 0.1, 0.34, 0.0)],
+		[Vector3(0.72, 0.68, d + 0.4), Vector3(w * 0.5 + 0.1, 0.34, 0.0)],
+		[Vector3(side_w + 0.25, 0.68, 0.72), Vector3(-(w * 0.5 - side_w * 0.5), 0.34, d * 0.5 + 0.1)],
+		[Vector3(side_w + 0.25, 0.68, 0.72), Vector3(w * 0.5 - side_w * 0.5, 0.34, d * 0.5 + 0.1)],
+	]:
+		var pl := MeshInstance3D.new()
+		var plbm := BoxMesh.new()
+		plbm.size = plinth_cfg[0]
+		pl.mesh = plbm
+		pl.position = plinth_cfg[1]
+		pl.material_override = stone_plinth_mat
+		b_root.add_child(pl)
+
+	# 3D Corner Pilasters
+	for cx in [-w * 0.5, w * 0.5]:
+		for cz in [-d * 0.5, d * 0.5]:
+			var cp := MeshInstance3D.new()
+			var cpm := BoxMesh.new()
+			cpm.size = Vector3(0.85, h + 0.25, 0.85)
+			cp.mesh = cpm
+			cp.position = Vector3(cx, h * 0.5, cz)
+			cp.material_override = trim_mat
+			b_root.add_child(cp)
+
+	# Pitched Terracotta Tile Roof with clean overhanging eaves!
+	var pitched_roof := MeshInstance3D.new()
+	var prm := PrismMesh.new()
+	prm.size = Vector3(d + 2.6, 2.8, w + 2.6)
+	pitched_roof.mesh = prm
+	pitched_roof.rotation.y = PI * 0.5
+	pitched_roof.position = Vector3(0.0, h + 1.98, 0.0)
+	pitched_roof.material_override = roof_mat
+	b_root.add_child(pitched_roof)
+
+	# Front Entrance Portico Porch + Two Columns + Open Double Wooden Entry Doors!
 	var canopy := MeshInstance3D.new()
 	var cpbm := BoxMesh.new()
-	cpbm.size = Vector3(6.4, 0.24, 2.2)
+	cpbm.size = Vector3(6.8, 0.36, 2.55)
 	canopy.mesh = cpbm
-	canopy.position = Vector3(0.0, 4.15, d * 0.5 + 1.05)
-	var canopy_mat := StandardMaterial3D.new()
-	canopy_mat.albedo_color = neon_col.darkened(0.28)
-	canopy_mat.roughness = 0.45
-	canopy.material_override = canopy_mat
+	canopy.position = Vector3(0.0, 4.32, d * 0.5 + 1.18)
+	canopy.material_override = trim_mat
 	b_root.add_child(canopy)
 
-	for wx in [-5.8, 5.8]:
-		for wy in [1.9, 4.3]:
-			var fwin := MeshInstance3D.new()
-			var fwbm := BoxMesh.new()
-			fwbm.size = Vector3(3.4, 1.65, 0.16)
-			fwin.mesh = fwbm
-			fwin.position = Vector3(wx, wy, d * 0.5 + 0.24)
-			fwin.material_override = ext_glass_mat
-			b_root.add_child(fwin)
-		var ent_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.5, "max_xz", true)
+	var canopy_cap := MeshInstance3D.new()
+	var ccm := BoxMesh.new()
+	ccm.size = Vector3(7.1, 0.24, 2.8)
+	canopy_cap.mesh = ccm
+	canopy_cap.position = Vector3(0.0, 4.58, d * 0.5 + 1.18)
+	canopy_cap.material_override = roof_mat
+	b_root.add_child(canopy_cap)
+
+	for col_x in [-2.85, 2.85]:
+		var pcol := MeshInstance3D.new()
+		var pcm := CylinderMesh.new()
+		pcm.top_radius = 0.20
+		pcm.bottom_radius = 0.24
+		pcm.height = 4.25
+		pcol.mesh = pcm
+		pcol.position = Vector3(col_x, 2.12, d * 0.5 + 2.15)
+		pcol.material_override = trim_mat
+		b_root.add_child(pcol)
+		# Brass warm wall sconce flanking entry doors
+		var sconce := MeshInstance3D.new()
+		var scm := BoxMesh.new()
+		scm.size = Vector3(0.22, 0.42, 0.24)
+		sconce.mesh = scm
+		sconce.position = Vector3(col_x * 1.05, 2.65, d * 0.5 + 0.35)
+		var sc_mat := StandardMaterial3D.new()
+		sc_mat.albedo_color = Color(1.0, 0.90, 0.65)
+		sc_mat.emission_enabled = true
+		sc_mat.emission = Color(1.0, 0.80, 0.42)
+		sc_mat.emission_energy_multiplier = 2.6
+		sconce.material_override = sc_mat
+		b_root.add_child(sconce)
+
+	# White Door Frame & Open Double Wooden Doors (swung inward/open so player walks right inside!)
+	var door_header := MeshInstance3D.new()
+	var dhm := BoxMesh.new()
+	dhm.size = Vector3(5.35, 0.36, 0.78)
+	door_header.mesh = dhm
+	door_header.position = Vector3(0.0, 4.12, d * 0.5)
+	door_header.material_override = trim_mat
+	b_root.add_child(door_header)
+	for side_s in [-1.0, 1.0]:
+		var jamb := MeshInstance3D.new()
+		var jbm := BoxMesh.new()
+		jbm.size = Vector3(0.28, 4.15, 0.76)
+		jamb.mesh = jbm
+		jamb.position = Vector3(side_s * 2.55, 2.08, d * 0.5)
+		jamb.material_override = trim_mat
+		b_root.add_child(jamb)
+		# Hinged wooden door panel swung open into the lobby!
+		var d_pivot := Node3D.new()
+		d_pivot.position = Vector3(side_s * 2.38, 0.0, d * 0.5 - 0.08)
+		d_pivot.rotation.y = side_s * 1.18 # Wide open welcoming doors!
+		var d_leaf := MeshInstance3D.new()
+		var dlm := BoxMesh.new()
+		dlm.size = Vector3(1.85, 3.85, 0.14)
+		d_leaf.mesh = dlm
+		d_leaf.position = Vector3(-side_s * 0.92, 1.95, 0.0)
+		d_leaf.material_override = wood_door_mat
+		d_pivot.add_child(d_leaf)
+		# Glass window insert on upper half of door
+		var d_win := MeshInstance3D.new()
+		var dwm := BoxMesh.new()
+		dwm.size = Vector3(1.18, 1.55, 0.18)
+		d_win.mesh = dwm
+		d_win.position = Vector3(-side_s * 0.92, 2.65, 0.0)
+		d_win.material_override = ext_glass_mat
+		d_pivot.add_child(d_win)
+		# Brass door handle
+		var d_knob := MeshInstance3D.new()
+		var dkm := SphereMesh.new()
+		dkm.radius = 0.08
+		d_knob.mesh = dkm
+		d_knob.position = Vector3(-side_s * 1.62, 1.48, 0.12)
+		d_knob.material_override = brass_mat
+		d_pivot.add_child(d_knob)
+		b_root.add_child(d_pivot)
+
+	# Helper to build crisp framed + mullioned residential/coastal windows (replaces flat black boxes!)
+	var add_framed_window := func(pos: Vector3, win_w: float, win_h: float, rot_y: float) -> void:
+		var wr := Node3D.new()
+		wr.position = pos
+		wr.rotation.y = rot_y
+		var frame := MeshInstance3D.new()
+		var frbm := BoxMesh.new()
+		frbm.size = Vector3(win_w + 0.34, win_h + 0.34, 0.22)
+		frame.mesh = frbm
+		frame.material_override = trim_mat
+		wr.add_child(frame)
+		var glass := MeshInstance3D.new()
+		var gbm := BoxMesh.new()
+		gbm.size = Vector3(win_w, win_h, 0.26)
+		glass.mesh = gbm
+		glass.material_override = ext_glass_mat
+		wr.add_child(glass)
+		var sill := MeshInstance3D.new()
+		var sbm := BoxMesh.new()
+		sbm.size = Vector3(win_w + 0.52, 0.18, 0.42)
+		sill.mesh = sbm
+		sill.position = Vector3(0.0, -(win_h * 0.5 + 0.16), 0.10)
+		sill.material_override = trim_mat
+		wr.add_child(sill)
+		var m_v := MeshInstance3D.new()
+		var mvbm := BoxMesh.new()
+		mvbm.size = Vector3(0.08, win_h, 0.30)
+		m_v.mesh = mvbm
+		m_v.material_override = trim_mat
+		wr.add_child(m_v)
+		var m_h := MeshInstance3D.new()
+		var mhbm := BoxMesh.new()
+		mhbm.size = Vector3(win_w, 0.08, 0.30)
+		m_h.mesh = mhbm
+		m_h.material_override = trim_mat
+		wr.add_child(m_h)
+		b_root.add_child(wr)
+
+	for wx in [-5.85, 5.85]:
+		add_framed_window.call(Vector3(wx, 2.35, d * 0.5 + 0.24), 2.85, 2.15, 0.0)
+		add_framed_window.call(Vector3(wx, 4.75, d * 0.5 + 0.24), 2.35, 1.35, 0.0)
+		var ent_planter := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.35, "max_xz", true)
 		if ent_planter != null:
-			ent_planter.position = Vector3(wx * 0.62, 0.0, d * 0.5 + 1.1)
+			ent_planter.position = Vector3(wx * 0.72, 0.0, d * 0.5 + 1.35)
 			b_root.add_child(ent_planter)
 
 	for wz in [-4.5, 0.0, 4.5]:
 		for sx in [-1.0, 1.0]:
-			var swin := MeshInstance3D.new()
-			var swbm := BoxMesh.new()
-			swbm.size = Vector3(0.16, 1.8, 2.8)
-			swin.mesh = swbm
-			swin.position = Vector3(sx * (w * 0.5 + 0.24), 3.2, wz)
-			swin.material_override = ext_glass_mat
-			b_root.add_child(swin)
+			add_framed_window.call(Vector3(sx * (w * 0.5 + 0.24), 3.15, wz), 2.55, 2.0, PI * 0.5)
 
 	var neon_bar := MeshInstance3D.new()
 	var nbm := BoxMesh.new()
-	nbm.size = Vector3(w + 0.5, 0.22, d + 0.5)
+	nbm.size = Vector3(w + 0.55, 0.16, d + 0.55)
 	neon_bar.mesh = nbm
-	neon_bar.position = Vector3(0.0, h + 0.15, 0.0)
+	neon_bar.position = Vector3(0.0, h + 0.06, 0.0)
 	neon_bar.material_override = neon_mat
 	b_root.add_child(neon_bar)
 
@@ -882,29 +1177,19 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	})
 
 func _build_urban_apartment_block(center: Vector3) -> void:
-	var body := StaticBody3D.new()
+	# Replaced broken disassembled floating GLB kit with 4 solid, photorealistic Miami Art Deco / Coastal Villas!
 	var offsets := [
-		[Vector3(-8.5, 0.22, -7.5), 0.0],
-		[Vector3(8.5, 0.22, -7.5), 0.0],
-		[Vector3(-8.5, 0.22, 7.5), PI],
-		[Vector3(8.5, 0.22, 7.5), PI],
+		[Vector3(-9.0, 0.22, -8.5), 0.0, 0],
+		[Vector3(9.0, 0.22, -8.5), 0.0, 1],
+		[Vector3(-9.0, 0.22, 8.5), PI, 2],
+		[Vector3(9.0, 0.22, 8.5), PI, 3],
 	]
 	for item in offsets:
 		var off_v: Vector3 = item[0]
 		var yaw_v: float = item[1]
-		var fac := GameManager.load_glb_runtime("res://assets/models/godot_free/modular_urban_apartments_facade.glb", 15.5, "max_xz", true)
-		if fac != null:
-			fac.position = center + off_v
-			fac.rotation.y = yaw_v
-			body.add_child(fac)
-	var col := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = Vector3(31.0, 14.0, 26.0)
-	col.shape = sh
-	col.position = Vector3(center.x, 7.2, center.z)
-	body.add_child(col)
-	add_child(body)
-	for sx in [-15.0, 15.0]:
+		var c_idx: int = item[2]
+		_build_coastal_house_with_door(center + off_v, yaw_v, c_idx)
+	for sx in [-15.2, 15.2]:
 		var tree_u := GameManager.load_glb_runtime("res://assets/models/godot_free/island_tree_01.glb", 6.5, "y", true)
 		if tree_u != null:
 			tree_u.position = Vector3(center.x + sx, 0.22, center.z)
@@ -1135,6 +1420,30 @@ func _build_plaza_park(center: Vector3) -> void:
 		whale.rotation.y = 0.55
 		ftn.add_child(whale)
 
+	# Real arcing water spray particles shooting out of the Plaza Park fountain!
+	var spray := GPUParticles3D.new()
+	spray.amount = 90
+	spray.lifetime = 1.25
+	spray.position = Vector3(center.x, 1.15, center.z)
+	var sp_mat := ParticleProcessMaterial.new()
+	sp_mat.direction = Vector3(0.0, 1.0, 0.0)
+	sp_mat.spread = 34.0
+	sp_mat.initial_velocity_min = 3.2
+	sp_mat.initial_velocity_max = 4.6
+	sp_mat.gravity = Vector3(0.0, -9.8, 0.0)
+	sp_mat.scale_min = 0.08
+	sp_mat.scale_max = 0.16
+	spray.process_material = sp_mat
+	var sp_qm := QuadMesh.new()
+	sp_qm.size = Vector2(0.22, 0.22)
+	var sp_mm := StandardMaterial3D.new()
+	sp_mm.albedo_color = Color(0.84, 0.96, 1.0, 0.55)
+	sp_mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sp_mm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sp_qm.material = sp_mm
+	spray.draw_pass_1 = sp_qm
+	ftn.add_child(spray)
+
 	var col := CollisionShape3D.new()
 	var sh := CylinderShape3D.new()
 	sh.radius = 4.1
@@ -1277,22 +1586,26 @@ func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) ->
 	]
 	var wall_col: Color = palette[color_idx % palette.size()]
 
+	var facade_paths := [
+		"res://assets/textures/house_facade_modern.jpg",
+		"res://assets/textures/house_facade_deco.jpg",
+		"res://assets/textures/house_facade_vice.jpg",
+	]
+	var facade_path: String = facade_paths[color_idx % facade_paths.size()]
 	var wall_mat := StandardMaterial3D.new()
-	var pl_tex := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_diff.jpg")
-	var pl_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_nor.jpg")
-	var pl_rgh := GameManager.load_texture_runtime("res://assets/textures/ph_plaster_rough.jpg")
-	if pl_tex:
-		wall_mat.albedo_texture = pl_tex
-		wall_mat.uv1_triplanar = true
-		wall_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
-	if pl_nrm:
+	var fac_tex := GameManager.load_texture_runtime(facade_path)
+	var fac_nrm := GameManager.load_normal_runtime(facade_path, 1.8)
+	if fac_tex:
+		wall_mat.albedo_texture = fac_tex
+		wall_mat.albedo_color = wall_col.lerp(Color.WHITE, 0.72)
+	else:
+		wall_mat.albedo_color = wall_col
+	if fac_nrm:
 		wall_mat.normal_enabled = true
-		wall_mat.normal_texture = pl_nrm
-		wall_mat.normal_scale = 0.85
-	if pl_rgh:
-		wall_mat.roughness_texture = pl_rgh
-	wall_mat.albedo_color = wall_col
-	wall_mat.roughness = 0.74
+		wall_mat.normal_texture = fac_nrm
+		wall_mat.normal_scale = 0.72
+	wall_mat.roughness = 0.64
+	wall_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 
 	var roof_mat := StandardMaterial3D.new()
 	var rf_tex := GameManager.load_texture_runtime("res://assets/textures/ph_roof_diff.jpg")
@@ -1327,7 +1640,7 @@ func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) ->
 	var is_two := (color_idx % 2 == 0)
 	var h := 6.6 if is_two else 4.5
 
-	# Main coastal villa body
+	# Main coastal villa body + stone base plinth + Art Deco corner pilasters & balcony band
 	var main_m := MeshInstance3D.new()
 	var mbm := BoxMesh.new()
 	mbm.size = Vector3(w, h, d)
@@ -1336,22 +1649,67 @@ func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) ->
 	main_m.material_override = wall_mat
 	h_root.add_child(main_m)
 
-	# Stepped terracotta hip roof
-	var roof1 := MeshInstance3D.new()
-	var rbm1 := BoxMesh.new()
-	rbm1.size = Vector3(w + 1.4, 0.55, d + 1.4)
-	roof1.mesh = rbm1
-	roof1.position = Vector3(0.0, h + 0.28, 0.0)
-	roof1.material_override = roof_mat
-	h_root.add_child(roof1)
+	var plinth := MeshInstance3D.new()
+	var pbm := BoxMesh.new()
+	pbm.size = Vector3(w + 0.35, 0.52, d + 0.35)
+	plinth.mesh = pbm
+	plinth.position = Vector3(0.0, 0.26, 0.0)
+	plinth.material_override = trim_mat
+	h_root.add_child(plinth)
 
-	var roof2 := MeshInstance3D.new()
-	var rbm2 := BoxMesh.new()
-	rbm2.size = Vector3(w * 0.74, 0.95, d * 0.72)
-	roof2.mesh = rbm2
-	roof2.position = Vector3(0.0, h + 0.92, 0.0)
-	roof2.material_override = roof_mat
-	h_root.add_child(roof2)
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			var pil := MeshInstance3D.new()
+			var pilm := BoxMesh.new()
+			pilm.size = Vector3(0.55, h + 0.12, 0.55)
+			pil.mesh = pilm
+			pil.position = Vector3(cx * (w * 0.5), h * 0.5, cz * (d * 0.5))
+			pil.material_override = trim_mat
+			h_root.add_child(pil)
+
+	if is_two:
+		var band := MeshInstance3D.new()
+		var bbm := BoxMesh.new()
+		bbm.size = Vector3(w + 0.45, 0.24, d + 0.45)
+		band.mesh = bbm
+		band.position = Vector3(0.0, 3.35, 0.0)
+		band.material_override = trim_mat
+		h_root.add_child(band)
+
+	# Subtle Vice City pastel neon trim tube tucked cleanly under the eaves
+	var vc_neons := [Color(0.18, 0.92, 0.92), Color(1.0, 0.42, 0.72), Color(1.0, 0.72, 0.30)]
+	var n_col: Color = vc_neons[color_idx % vc_neons.size()]
+	var n_mat := StandardMaterial3D.new()
+	n_mat.albedo_color = n_col
+	n_mat.emission_enabled = true
+	n_mat.emission = n_col
+	n_mat.emission_energy_multiplier = 1.65
+	var n_bar := MeshInstance3D.new()
+	var nbm := BoxMesh.new()
+	nbm.size = Vector3(w + 0.52, 0.12, d + 0.52)
+	n_bar.mesh = nbm
+	n_bar.position = Vector3(0.0, h - 0.08, 0.0)
+	n_bar.material_override = n_mat
+	h_root.add_child(n_bar)
+
+	# Proper Sloped Pitched 3D Terracotta Tile Roof (PrismMesh — never a flat stacked box!)
+	var eaves := MeshInstance3D.new()
+	var ebm := BoxMesh.new()
+	ebm.size = Vector3(w + 1.1, 0.26, d + 1.1)
+	eaves.mesh = ebm
+	eaves.position = Vector3(0.0, h + 0.13, 0.0)
+	eaves.material_override = trim_mat
+	h_root.add_child(eaves)
+
+	var roof_pitch := MeshInstance3D.new()
+	var prm := PrismMesh.new()
+	prm.left_to_right = 0.5
+	prm.size = Vector3(d + 1.2, 2.35, w + 1.0)
+	roof_pitch.mesh = prm
+	roof_pitch.rotation.y = PI * 0.5
+	roof_pitch.position = Vector3(0.0, h + 1.40, 0.0)
+	roof_pitch.material_override = roof_mat
+	h_root.add_child(roof_pitch)
 
 	# Front entry porch step, white columns, canopy, and REAL 3D Photogrammetry Wooden Front Door!
 	var step_m := MeshInstance3D.new()
@@ -1646,72 +2004,76 @@ void fragment() {
 	for x in range(-60, 120, 16):
 		_build_palm_tree(Vector3(float(x), 0.22, 124.0 + _rng.randf_range(-4.0, 4.0)))
 
-	# 6. Colorful Beach Umbrellas, Wooden Loungers, Promenade Benches & Beach Volleyball Net!
-	var umbrella_cols := [Color(0.98, 0.32, 0.52), Color(0.16, 0.82, 0.84), Color(1.0, 0.78, 0.18), Color(0.98, 0.52, 0.24)]
+	# 6. Lively Ocean Beach: Two Staggered Rows of Beach Umbrellas, Loungers, Patio Sets, Promenade Benches & 2 Volleyball Courts!
+	var umbrella_cols := [Color(0.98, 0.32, 0.52), Color(0.16, 0.82, 0.84), Color(1.0, 0.78, 0.18), Color(0.98, 0.52, 0.24), Color(0.24, 0.74, 0.44)]
 	var lounger_mat := StandardMaterial3D.new()
 	lounger_mat.albedo_color = Color(0.96, 0.96, 0.98)
-	for i in range(8):
-		var ux := -45.0 + float(i) * 20.0
-		var uz := 162.0 + float(i % 2) * 12.0
-		_build_pavement_bench(Vector3(ux, 0.24, 136.5), 0.0)
-		var hi3d_beach := GameManager.load_glb_runtime("res://assets/models/hi3d/beach_set_hi3d.glb", 3.2, "max_xz", true)
-		if hi3d_beach != null:
-			hi3d_beach.position = Vector3(ux, 0.05, uz)
-			add_child(hi3d_beach)
-			continue
-		var patio_set := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.85, "max_xz", true)
-		if patio_set != null:
-			patio_set.position = Vector3(ux, 0.05, uz + 0.35)
-			add_child(patio_set)
-		var pole := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.top_radius = 0.05
-		pm.bottom_radius = 0.05
-		pm.height = 2.6
-		pole.mesh = pm
-		pole.position = Vector3(ux, 1.3, uz)
-		add_child(pole)
-		var top := MeshInstance3D.new()
-		var tm := CylinderMesh.new()
-		tm.top_radius = 0.15
-		tm.bottom_radius = 1.9
-		tm.height = 0.55
-		top.mesh = tm
-		top.position = Vector3(ux, 2.55, uz)
-		var umat := StandardMaterial3D.new()
-		umat.albedo_color = umbrella_cols[i % umbrella_cols.size()]
-		top.material_override = umat
-		add_child(top)
-		# Pair of beach lounge chairs under every umbrella
-		for lx in [-1.1, 1.1]:
-			var chair := MeshInstance3D.new()
-			var chm := BoxMesh.new()
-			chm.size = Vector3(0.72, 0.22, 1.85)
-			chair.mesh = chm
-			chair.position = Vector3(ux + lx, 0.22, uz + 0.4)
-			chair.material_override = lounger_mat
-			add_child(chair)
+	for row_idx in range(2):
+		var base_z := 156.0 if row_idx == 0 else 182.0
+		for i in range(12):
+			var ux := -62.0 + float(i) * 16.5 + (6.0 if row_idx == 1 else 0.0)
+			var uz := base_z + float(i % 2) * 5.0
+			if row_idx == 0 and i % 2 == 0:
+				_build_pavement_bench(Vector3(ux, 0.24, 136.5), 0.0)
+			var patio_set := GameManager.load_glb_runtime("res://assets/models/godot_free/outdoor_table_chair_set_01.glb", 1.85, "max_xz", true)
+			if patio_set != null:
+				patio_set.position = Vector3(ux, 0.05, uz + 0.35)
+				add_child(patio_set)
+			var pole := MeshInstance3D.new()
+			var pm := CylinderMesh.new()
+			pm.top_radius = 0.05
+			pm.bottom_radius = 0.05
+			pm.height = 2.6
+			pole.mesh = pm
+			pole.position = Vector3(ux, 1.3, uz)
+			add_child(pole)
+			var top := MeshInstance3D.new()
+			var tm := CylinderMesh.new()
+			tm.top_radius = 0.15
+			tm.bottom_radius = 1.9
+			tm.height = 0.55
+			top.mesh = tm
+			top.position = Vector3(ux, 2.55, uz)
+			var umat := StandardMaterial3D.new()
+			umat.albedo_color = umbrella_cols[(i + row_idx * 2) % umbrella_cols.size()]
+			top.material_override = umat
+			add_child(top)
+			for lx in [-1.15, 1.15]:
+				var chair := MeshInstance3D.new()
+				var chm := BoxMesh.new()
+				chm.size = Vector3(0.72, 0.22, 1.85)
+				chair.mesh = chm
+				chair.position = Vector3(ux + lx, 0.22, uz + 0.4)
+				chair.material_override = lounger_mat
+				add_child(chair)
 
-	# Beach Volleyball Net on the sand
+	# Second pastel Lifeguard Tower on the west side of Ocean Beach!
+	var lg_west := GameManager.load_glb_runtime("res://assets/models/thrixel/lifeguard_thrixel.glb", 5.8, "y", true)
+	if lg_west != null:
+		lg_west.position = Vector3(-28.0, 0.05, 174.0)
+		add_child(lg_west)
+
+	# Two Beach Volleyball Nets on the golden sand
 	var net_mat := StandardMaterial3D.new()
 	net_mat.albedo_color = Color(0.95, 0.95, 0.96, 0.72)
 	net_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for nx in [-4.5, 4.5]:
-		var npost := MeshInstance3D.new()
-		var npm := CylinderMesh.new()
-		npm.top_radius = 0.06
-		npm.bottom_radius = 0.06
-		npm.height = 2.5
-		npost.mesh = npm
-		npost.position = Vector3(nx, 1.25, 192.0)
-		add_child(npost)
-	var net := MeshInstance3D.new()
-	var nbm := BoxMesh.new()
-	nbm.size = Vector3(9.0, 0.95, 0.06)
-	net.mesh = nbm
-	net.position = Vector3(0.0, 1.85, 192.0)
-	net.material_override = net_mat
-	add_child(net)
+	for court_x in [-10.0, 58.0]:
+		for nx in [-4.5, 4.5]:
+			var npost := MeshInstance3D.new()
+			var npm := CylinderMesh.new()
+			npm.top_radius = 0.06
+			npm.bottom_radius = 0.06
+			npm.height = 2.5
+			npost.mesh = npm
+			npost.position = Vector3(court_x + nx, 1.25, 198.0)
+			add_child(npost)
+		var net := MeshInstance3D.new()
+		var nbm := BoxMesh.new()
+		nbm.size = Vector3(9.0, 0.95, 0.06)
+		net.mesh = nbm
+		net.position = Vector3(court_x, 1.85, 198.0)
+		net.material_override = net_mat
+		add_child(net)
 
 	# Wet-sand shoreline strip where the Fresnel waves roll in
 	var wet_sand := MeshInstance3D.new()
@@ -1725,6 +2087,9 @@ void fragment() {
 	wsmat.metallic = 0.12
 	wet_sand.material_override = wsmat
 	add_child(wet_sand)
+
+	# Nano Banana "MARINA SURF CLUB" Bespoke 3D Art Deco Beachfront Landmark!
+	_build_marina_surf_club(Vector3(-34.0, 0.22, 126.0))
 
 	# Classic Pastel Vice City Lifeguard Tower (Thrixel 3D GLB + CC0 Lifebuoy!)
 	var lg_pos := Vector3(26.0, 0.05, 178.0)
@@ -1766,6 +2131,108 @@ void fragment() {
 	rmat.albedo_color = Color(0.98, 0.42, 0.58)
 	lroof.material_override = rmat
 	add_child(lroof)
+
+func _build_marina_surf_club(pos: Vector3) -> void:
+	# Proper 3D architectural model built around our Nano Banana Art Deco storefront facade image!
+	var root := StaticBody3D.new()
+	root.name = "MarinaSurfClub"
+	root.position = pos
+	var w := 14.0
+	var h := 9.2
+	var d := 8.5
+
+	var col := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(w, h, d)
+	col.shape = sh
+	col.position = Vector3(0.0, h * 0.5, 0.0)
+	root.add_child(col)
+
+	var pink_mat := StandardMaterial3D.new()
+	pink_mat.albedo_color = Color(0.95, 0.68, 0.66)
+	pink_mat.roughness = 0.78
+	var teal_mat := StandardMaterial3D.new()
+	teal_mat.albedo_color = Color(0.28, 0.74, 0.74)
+	teal_mat.roughness = 0.62
+	var white_trim := StandardMaterial3D.new()
+	white_trim.albedo_color = Color(0.96, 0.95, 0.93)
+	white_trim.roughness = 0.55
+
+	# Core 3D building volume
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w, h, d)
+	body.mesh = bm
+	body.position = Vector3(0.0, h * 0.5, 0.0)
+	body.material_override = pink_mat
+	root.add_child(body)
+
+	# Front face mapped crisply with our Nano Banana marina_surf_club_facade.jpg
+	var facade_tex := GameManager.load_texture_runtime("res://assets/textures/marina_surf_club_facade.jpg")
+	if facade_tex != null:
+		var front_panel := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(w, h)
+		front_panel.mesh = qm
+		front_panel.position = Vector3(0.0, h * 0.5, d * 0.5 + 0.06)
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_texture = facade_tex
+		fmat.roughness = 0.65
+		front_panel.material_override = fmat
+		root.add_child(front_panel)
+
+	# 3D stepped Art Deco parapet crown for true silhouette depth
+	for step_i in range(3):
+		var sw := w - float(step_i) * 4.2
+		var sh_y := 0.65 + float(step_i) * 0.45
+		var parapet := MeshInstance3D.new()
+		var pbm := BoxMesh.new()
+		pbm.size = Vector3(sw, sh_y, d + 0.45 - float(step_i) * 0.15)
+		parapet.mesh = pbm
+		parapet.position = Vector3(0.0, h + sh_y * 0.5, 0.0)
+		parapet.material_override = white_trim if step_i % 2 == 0 else pink_mat
+		root.add_child(parapet)
+
+	# 3D fluted corner pilasters projecting from the facade
+	for px in [-6.75, -2.55, 2.55, 6.75]:
+		var pil := MeshInstance3D.new()
+		var plm := BoxMesh.new()
+		plm.size = Vector3(0.55, h + 0.4, 0.45)
+		pil.mesh = plm
+		pil.position = Vector3(px, (h + 0.4) * 0.5, d * 0.5 + 0.18)
+		pil.material_override = white_trim
+		root.add_child(pil)
+
+	# 3D projecting turquoise marquee canopy + glowing warm sunset trim strip
+	var marquee := MeshInstance3D.new()
+	var mqm := BoxMesh.new()
+	mqm.size = Vector3(6.8, 0.62, 1.85)
+	marquee.mesh = mqm
+	marquee.position = Vector3(0.0, 4.35, d * 0.5 + 0.85)
+	marquee.material_override = teal_mat
+	root.add_child(marquee)
+
+	var neon_trim := MeshInstance3D.new()
+	var ntm := BoxMesh.new()
+	ntm.size = Vector3(6.95, 0.12, 1.92)
+	neon_trim.mesh = ntm
+	neon_trim.position = Vector3(0.0, 4.02, d * 0.5 + 0.85)
+	var nmat := StandardMaterial3D.new()
+	nmat.albedo_color = Color(1.0, 0.82, 0.48)
+	nmat.emission_enabled = true
+	nmat.emission = Color(1.0, 0.72, 0.34)
+	nmat.emission_energy_multiplier = 2.4
+	neon_trim.material_override = nmat
+	root.add_child(neon_trim)
+
+	# Flanking CC0 photogrammetry planters at the entrance
+	for plx in [-3.1, 3.1]:
+		var pl := GameManager.load_glb_runtime("res://assets/models/godot_free/planter_box_01.glb", 1.35, "max_xz", true)
+		if pl != null:
+			pl.position = Vector3(plx, 0.0, d * 0.5 + 1.05)
+			root.add_child(pl)
+
+	add_child(root)
 
 func _build_pavement_bench(pos: Vector3, yaw: float) -> void:
 	var root := Node3D.new()

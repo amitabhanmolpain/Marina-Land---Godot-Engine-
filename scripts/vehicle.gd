@@ -43,6 +43,19 @@ var cam_pivot: Node3D
 var spring_arm: SpringArm3D
 var camera: Camera3D
 var engine_audio: AudioStreamPlayer
+var engine_audio_hi: AudioStreamPlayer
+var startup_audio: AudioStreamPlayer
+var road_audio: AudioStreamPlayer
+var _smoothed_steer: float = 0.0
+var _rev_rpm: float = 0.0
+var _startup_blip_timer: float = 0.0
+var _cur_gear: int = 1
+var _shift_dip_timer: float = 0.0
+var _pitch_vel: float = 0.0
+var _roll_vel: float = 0.0
+var _susp_pitch: float = 0.0
+var _susp_roll: float = 0.0
+var _car_weight_mult: float = 1.0
 var glb_wheels: Array[Node3D] = []
 var glb_front_wheels: Array[Node3D] = []
 var npc_driver_node: Node3D = null
@@ -59,6 +72,19 @@ var _avoid_dir: float = 0.0
 var _avoid_timer: float = 0.0
 var _honk_cd: float = 0.0
 var _scold_cd: float = 0.0
+var _stuck_timer: float = 0.0
+var _cam_view_mode: int = 0 # 0 = far, 1 = close chase (toggle with V)
+var _v_pressed_last: bool = false
+var _shake_timer: float = 0.0
+var _shake_strength: float = 0.0
+var _damage_level: float = 0.0
+var _dent_tilt_x: float = 0.0
+var _dent_tilt_z: float = 0.0
+var _smoke_timer: float = 0.0
+var _boost_flames: Array[MeshInstance3D] = []
+var _boost_light: OmniLight3D = null
+var _passby_audio: AudioStreamPlayer3D = null
+var _passby_cd: float = 0.0
 var _headlight_spots: Array[SpotLight3D] = []
 var _headlight_mat: StandardMaterial3D = null
 var _rear_light: OmniLight3D = null
@@ -70,22 +96,49 @@ func _ready() -> void:
 	_setup_wheel_rig()
 	_build_vehicle_lights()
 	_build_camera_rig()
+	var eng_pair := GameManager.get_car_engine_pair(vehicle_type)
 	engine_audio = AudioStreamPlayer.new()
-	engine_audio.stream = GameManager.get_engine_loop_stream()
+	engine_audio.stream = eng_pair["low"]
 	engine_audio.volume_db = -14.0
 	add_child(engine_audio)
+	engine_audio_hi = AudioStreamPlayer.new()
+	engine_audio_hi.stream = eng_pair["high"]
+	engine_audio_hi.volume_db = -42.0
+	add_child(engine_audio_hi)
+	startup_audio = AudioStreamPlayer.new()
+	startup_audio.stream = GameManager.get_car_startup_stream(vehicle_type)
+	startup_audio.volume_db = -6.5
+	add_child(startup_audio)
+	road_audio = AudioStreamPlayer.new()
+	road_audio.stream = GameManager.get_road_roll_stream()
+	road_audio.volume_db = -42.0
+	add_child(road_audio)
+	_car_weight_mult = 0.94 if vehicle_type == "super" else (1.24 if vehicle_type == "race" else 1.04)
+	_passby_audio = AudioStreamPlayer3D.new()
+	_passby_audio.stream = GameManager.get_passby_stream()
+	_passby_audio.unit_size = 9.0
+	_passby_audio.max_distance = 45.0
+	_passby_audio.volume_db = -6.0
+	add_child(_passby_audio)
 	if is_ai_traffic:
 		_spawn_visible_npc_driver()
 
 func _spawn_visible_npc_driver() -> void:
-	# Seat driver deeply & scaled inside the cabin so head/shoulders NEVER poke out of the roof or windshield!
-	var drv := GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", 0.68, "y", false)
+	if is_instance_valid(npc_driver_node):
+		npc_driver_node.queue_free()
+		npc_driver_node = null
+	# Seat driver deeply inside each low-slung supercar bucket seat so NO head EVER pokes through the roof!
+	var drv := GameManager.load_glb_runtime("res://assets/models/characters/citizen.glb", 0.62, "y", false)
 	if drv != null:
 		if vehicle_type == "super":
-			drv.position = Vector3(-0.32, -0.44, 0.22)
+			# Open-top Ferrari 458 Spider: head & shoulders sit cleanly behind the windshield
+			drv.position = Vector3(-0.33, -0.10, 0.22)
+		elif vehicle_type == "race":
+			# Lamborghini Aventador ultra-low wedge cockpit — deeply seated, zero roof poke!
+			drv.position = Vector3(-0.32, -0.22, 0.14)
 		else:
-			# Low closed-roof supercars (Lamborghini Aventador / Porsche GT3 RS)
-			drv.position = Vector3(-0.30, -0.54, 0.14)
+			# Porsche 911 GT3 RS coupe
+			drv.position = Vector3(-0.32, -0.16, 0.16)
 		drv.rotation.y = PI
 		chassis_root.add_child(drv)
 		_pose_seated_driver(drv)
@@ -96,8 +149,8 @@ func _pose_seated_driver(drv: Node3D) -> void:
 	if skel == null:
 		return
 	var poses := {
-		"Hips": Vector3(-0.10, 0.0, 0.0),
-		"Spine": Vector3(-0.12, 0.0, 0.0),
+		"Hips": Vector3(-0.18, 0.0, 0.0),
+		"Spine": Vector3(-0.22, 0.0, 0.0),
 		"LeftUpLeg": Vector3(-1.42, 0.0, 0.08),
 		"RightUpLeg": Vector3(-1.42, 0.0, -0.08),
 		"LeftLeg": Vector3(1.42, 0.0, 0.0),
@@ -482,6 +535,34 @@ func _build_vehicle_lights() -> void:
 	_rear_light.omni_range = 4.4
 	chassis_root.add_child(_rear_light)
 
+	# Twin Nitro Booster exhaust flame cones (shown when holding Shift while driving!)
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(0.25, 0.78, 1.0, 0.88)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(0.20, 0.72, 1.0)
+	flame_mat.emission_energy_multiplier = 6.5
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for ex in [-0.34, 0.34]:
+		var flame := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.02
+		cone.bottom_radius = 0.11
+		cone.height = 0.85
+		flame.mesh = cone
+		flame.rotation_degrees.x = 90.0
+		flame.position = Vector3(ex, 0.34, 2.48)
+		flame.material_override = flame_mat
+		flame.visible = false
+		chassis_root.add_child(flame)
+		_boost_flames.append(flame)
+
+	_boost_light = OmniLight3D.new()
+	_boost_light.position = Vector3(0.0, 0.38, 2.65)
+	_boost_light.light_color = Color(0.25, 0.75, 1.0)
+	_boost_light.light_energy = 0.0
+	_boost_light.omni_range = 7.5
+	chassis_root.add_child(_boost_light)
+
 func _enable_native_car_lights(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var mi: MeshInstance3D = node
@@ -798,20 +879,35 @@ func set_driver_player(p: CharacterBody3D) -> void:
 	is_player_driven = true
 	is_ai_traffic = false
 	is_police_chasing = false
-	if is_instance_valid(npc_driver_node):
-		npc_driver_node.queue_free()
-		npc_driver_node = null
+	# Keep/spawn a visible seated player driver inside the car so orbiting to the front view clearly shows YOU driving!
+	_spawn_visible_npc_driver()
 	_cam_orbit_yaw = 0.0
 	_cam_orbit_pitch = -0.22
+	_cam_view_mode = 0
 	camera.make_current()
+	_startup_blip_timer = 0.55
 	if engine_audio and not engine_audio.playing:
 		engine_audio.play()
+	if engine_audio_hi and not engine_audio_hi.playing:
+		engine_audio_hi.play()
+	if road_audio and road_audio.stream != null and not road_audio.playing:
+		road_audio.play()
 
 func remove_driver_player() -> void:
 	_driver_player = null
 	is_player_driven = false
+	if is_instance_valid(npc_driver_node):
+		npc_driver_node.queue_free()
+		npc_driver_node = null
 	if engine_audio and engine_audio.playing:
 		engine_audio.stop()
+	if engine_audio_hi and engine_audio_hi.playing:
+		engine_audio_hi.stop()
+	if road_audio and road_audio.playing:
+		road_audio.stop()
+
+func toggle_camera_view() -> void:
+	_cam_view_mode = (_cam_view_mode + 1) % 2
 
 func orbit_camera(rel: Vector2) -> void:
 	_cam_orbit_yaw = fposmod(_cam_orbit_yaw - rel.x * 0.0032, TAU)
@@ -820,6 +916,9 @@ func orbit_camera(rel: Vector2) -> void:
 
 func get_speed_mph() -> int:
 	return int(absf(current_speed) * 2.237)
+
+func get_speed_kmh() -> int:
+	return int(absf(current_speed) * 3.6)
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
@@ -851,9 +950,15 @@ func _physics_process(delta: float) -> void:
 	var steer := 0.0
 	var handbrake := false
 	var boost := false
+	var rev_hold := false
 
 	if is_player_driven:
+		var fwd_in := Input.is_action_pressed("move_forward")
+		var back_in := Input.is_action_pressed("move_back")
+		rev_hold = fwd_in and back_in
 		throttle = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+		if rev_hold:
+			throttle = 0.0
 		steer = Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 		handbrake = Input.is_action_pressed("jump")
 		boost = Input.is_action_pressed("sprint")
@@ -872,35 +977,53 @@ func _physics_process(delta: float) -> void:
 		throttle = ai_ctrl.x
 		steer = ai_ctrl.y
 
-	# Acceleration / Braking
-	var eff_max := max_speed * (1.28 if boost else 1.0)
-	var eff_accel := accel_rate * (1.45 if boost else 1.0)
-	if handbrake:
+	# Acceleration / Braking (Shift triggers Nitro Booster; W+S together revs engine in neutral/brake-stand!)
+	var boosting := is_player_driven and boost and throttle > 0.05 and not handbrake and not rev_hold
+	var eff_max := max_speed * (1.45 if boosting else 1.0)
+	var eff_accel := accel_rate * (1.75 if boosting else 1.0)
+	for fl in _boost_flames:
+		fl.visible = boosting or (rev_hold and _rev_rpm > 0.85)
+		if fl.visible:
+			var flicker := randf_range(0.75, 1.35)
+			fl.scale = Vector3(1.0, flicker, 1.0)
+	if _boost_light:
+		_boost_light.light_energy = randf_range(3.2, 5.2) if (boosting or (rev_hold and _rev_rpm > 0.88)) else 0.0
+	if rev_hold:
+		# Brake-stand rev: hold vehicle firmly while RPM screams toward redline!
+		current_speed = lerpf(current_speed, 0.0, 5.5 * delta)
+		if absf(current_speed) < 0.25:
+			current_speed = 0.0
+		_rev_rpm = lerpf(_rev_rpm, 1.0, 4.2 * delta)
+	elif handbrake:
 		current_speed = lerpf(current_speed, 0.0, 3.8 * delta)
+		_rev_rpm = lerpf(_rev_rpm, 0.0, 3.5 * delta)
 	elif throttle > 0.05:
+		_rev_rpm = lerpf(_rev_rpm, 0.0, 5.0 * delta)
 		if current_speed < 0.0:
 			current_speed = minf(0.0, current_speed + brake_rate * delta)
 		else:
 			current_speed = minf(eff_max, current_speed + throttle * eff_accel * delta)
 	elif throttle < -0.05:
+		_rev_rpm = lerpf(_rev_rpm, 0.0, 5.0 * delta)
 		if current_speed > 0.5:
 			current_speed = maxf(0.0, current_speed + throttle * brake_rate * delta)
 		else:
 			current_speed = maxf(-max_speed * 0.35, current_speed + throttle * eff_accel * 0.7 * delta)
 	else:
+		_rev_rpm = lerpf(_rev_rpm, 0.0, 3.2 * delta)
 		current_speed = lerpf(current_speed, 0.0, 2.2 * delta)
 		if absf(current_speed) < 0.25:
 			current_speed = 0.0
 
-	# Steering (responsive, scales with speed, drifts slightly with handbrake)
-	var speed_factor := clampf(absf(current_speed) / 7.0, 0.0, 1.0)
+	# Crisp, tight, responsive steering & lateral grip (no sluggish boaty weights!)
+	var speed_factor := clampf(absf(current_speed) / 6.5, 0.0, 1.0)
 	var dir_sign := 1.0 if current_speed >= -0.1 else -1.0
 	var drift_mult := 1.45 if handbrake else 1.0
 	rotation.y += steer * turn_speed * drift_mult * speed_factor * dir_sign * delta
 
 	var forward := -global_transform.basis.z
 	var target_vel := forward * current_speed
-	var grip := 3.2 if handbrake else 10.5
+	var grip := 3.2 if handbrake else 12.0
 	velocity.x = lerpf(velocity.x, target_vel.x, grip * delta)
 	velocity.z = lerpf(velocity.z, target_vel.z, grip * delta)
 
@@ -923,31 +1046,49 @@ func _physics_process(delta: float) -> void:
 				var imp_key := "impact_heavy" if impact > 14.0 else "impact"
 				GameManager.play_sfx(imp_key, randf_range(0.90, 1.12), -6.5 if impact > 14.0 else -11.0)
 				_impact_sfx_cd = 0.35
+			# Heavy grounded crash physics: spark burst, visual damage dent/scuff, recoil impulse & camera shake (no flying flip!)
+			if impact > 4.0 and head_on > 0.28:
+				var hit_pt := col.get_position()
+				_spawn_crash_sparks(hit_pt, normal)
+				_apply_crash_damage(clampf(impact * 1.4, 4.0, 32.0), head_on)
+				_pitch_vel -= clampf(impact * 0.045, 0.15, 0.95)
+				_roll_vel += randf_range(-0.45, 0.45) * clampf(impact / 22.0, 0.2, 1.0)
+				if is_player_driven:
+					_shake_timer = clampf(impact * 0.018, 0.12, 0.36)
+					_shake_strength = clampf(impact * 0.011, 0.04, 0.22)
 			if collider and collider.is_in_group("vehicles") and impact > 1.8:
 				var other_v: Node3D = collider
+				if impact > 3.5:
+					var push_dir := (other_v.global_position - global_position)
+					push_dir.y = 0.0
+					if push_dir.length() > 0.05:
+						push_dir = push_dir.normalized()
+						other_v.velocity += push_dir * clampf(impact * 0.85, 3.0, 18.0)
+						other_v.current_speed = clampf(other_v.current_speed + impact * 0.35, -18.0, 26.0)
+					velocity -= push_dir * clampf(impact * 0.32, 1.0, 7.0)
 				if is_player_driven and other_v.was_ai_driven and other_v.has_method("scold_player"):
 					other_v.scold_player()
 				elif was_ai_driven and other_v.get("is_player_driven"):
 					scold_player()
-			current_speed *= clampf(1.0 - head_on * 0.88, 0.0, 0.88)
+			current_speed *= clampf(1.0 - head_on * 0.72, -0.25, 0.78)
 			if impact < 1.5 and head_on > 0.5:
 				current_speed = 0.0
-			if collider and collider.is_in_group("pedestrians") and impact > 2.2:
+			if collider and collider.is_in_group("pedestrians") and impact > 2.0:
 				if collider.has_method("apply_push"):
-					collider.apply_push(forward * clampf(impact * 0.35, 2.0, 5.5))
+					collider.apply_push(forward * clampf(impact * 0.65, 2.8, 7.2), is_player_driven)
 
-	# Smooth physical car animations: acceleration squat, braking nose-dive, cornering roll, & subtle road suspension ripple!
+	# Punchy, crisp chassis tilt (subtle & planted — zero sluggish boaty wobble!)
 	var accel_delta := clampf((current_speed - _prev_speed) / maxf(delta, 0.001), -25.0, 25.0)
 	_prev_speed = current_speed
-	var body_pitch := clampf(accel_delta * 0.0022, -0.045, 0.045)
-	var body_roll := -steer * speed_factor * 0.068
-	chassis_root.rotation.z = lerpf(chassis_root.rotation.z, body_roll, 7.5 * delta)
-	chassis_root.rotation.x = lerpf(chassis_root.rotation.x, body_pitch, 7.0 * delta)
+	var target_pitch := clampf(accel_delta * 0.0018, -0.036, 0.036) + _dent_tilt_x
+	var target_roll := -steer * speed_factor * 0.048 + _dent_tilt_z
+	chassis_root.rotation.x = lerpf(chassis_root.rotation.x, target_pitch, 10.0 * delta)
+	chassis_root.rotation.z = lerpf(chassis_root.rotation.z, target_roll, 10.0 * delta)
 	if absf(current_speed) > 0.5:
-		_road_bounce_t += delta * clampf(absf(current_speed) * 1.4, 4.0, 22.0)
-		chassis_root.position.y = lerpf(chassis_root.position.y, sin(_road_bounce_t) * 0.012 * speed_factor, 10.0 * delta)
+		_road_bounce_t += delta * clampf(absf(current_speed) * 1.3, 4.0, 20.0)
+		chassis_root.position.y = lerpf(chassis_root.position.y, sin(_road_bounce_t) * 0.008 * speed_factor, 12.0 * delta)
 	else:
-		chassis_root.position.y = lerpf(chassis_root.position.y, 0.0, 10.0 * delta)
+		chassis_root.position.y = lerpf(chassis_root.position.y, 0.0, 12.0 * delta)
 
 	for w in front_wheels:
 		w.rotation.y = lerpf(w.rotation.y, steer * 0.48, 12.0 * delta)
@@ -958,12 +1099,57 @@ func _physics_process(delta: float) -> void:
 	# Real 3D GLB wheels: roll with ground speed, front wheels steer (all stay upright).
 	_update_wheel_rig(delta, steer)
 
-	# Dynamic V8 engine audio pitch & volume
-	if is_player_driven and engine_audio:
-		var rpm_ratio := clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.0, 1.2)
-		var target_pitch := 0.68 + rpm_ratio * 1.55 + (0.18 if absf(throttle) > 0.1 else 0.0)
-		engine_audio.pitch_scale = lerpf(engine_audio.pitch_scale, target_pitch, 8.0 * delta)
-		engine_audio.volume_db = lerpf(engine_audio.volume_db, -15.0 + rpm_ratio * 7.0, 6.0 * delta)
+	# Clean dual-layer 6-speed dynamic driving audio (distinct pitch, octave harmonic & intensity curve per supercar!)
+	_shift_dip_timer = maxf(0.0, _shift_dip_timer - delta)
+	_startup_blip_timer = maxf(0.0, _startup_blip_timer - delta)
+	if is_player_driven and engine_audio and engine_audio_hi:
+		var spd_norm := clampf(absf(current_speed) / maxf(max_speed * 1.35, 1.0), 0.0, 1.0)
+		var new_gear := clampi(int(floor(spd_norm * 5.99)) + 1, 1, 6)
+		if not rev_hold and new_gear > _cur_gear and current_speed > 5.0:
+			_shift_dip_timer = 0.13
+		_cur_gear = new_gear
+		var gear_lo := float(_cur_gear - 1) / 6.0
+		var gear_hi := float(_cur_gear) / 6.0
+		var gear_rpm := clampf((spd_norm - gear_lo) / maxf(gear_hi - gear_lo, 0.01), 0.0, 1.0)
+		var effective_rpm := 0.18 + gear_rpm * 0.82
+		if _cur_gear == 1:
+			effective_rpm = gear_rpm
+		# Blend in overall speed intensity so EVERY speed range sounds progressively stronger & more thrilling!
+		var intensity := clampf(effective_rpm * 0.62 + spd_norm * 0.48, 0.0, 1.0)
+		if rev_hold:
+			var limiter := 0.90 + 0.10 * sin(Time.get_ticks_msec() * 0.042)
+			intensity = clampf(_rev_rpm * limiter, 0.0, 1.0)
+		elif _startup_blip_timer > 0.0:
+			intensity = maxf(intensity, sin((_startup_blip_timer / 0.55) * PI) * 0.72)
+		if _shift_dip_timer > 0.0:
+			intensity *= 0.74
+		# 3 genuinely distinct car characters from the clean recorded engine.wav:
+		# Ferrari 458 (bright high-revving Italian), Lambo Aventador (deep heavy V12), Porsche GT3 RS (tight sporty flat-6)
+		var lo_base := 0.92 if vehicle_type == "super" else (0.64 if vehicle_type == "race" else 0.78)
+		var lo_span := 1.18 if vehicle_type == "super" else (0.98 if vehicle_type == "race" else 1.08)
+		var hi_mult := 1.50 if vehicle_type == "super" else (1.33 if vehicle_type == "race" else 1.41)
+		var throttle_lift := 0.14 if (throttle > 0.08 or rev_hold) else 0.0
+		var target_p := lo_base + intensity * lo_span + throttle_lift
+		engine_audio.pitch_scale = lerpf(engine_audio.pitch_scale, target_p, 10.0 * delta)
+		engine_audio_hi.pitch_scale = lerpf(engine_audio_hi.pitch_scale, target_p * hi_mult, 10.0 * delta)
+		# Clean, punchy, fatigue-free volume curve that scales smoothly from idle (-19 dB) to screaming redline (-5.5 dB)!
+		var hi_mix := smoothstep(0.28, 0.88, intensity)
+		var master_db := lerpf(-19.0, -5.5, intensity) + (2.0 if (boosting or rev_hold) else (1.2 if throttle > 0.08 else 0.0))
+		engine_audio.volume_db = lerpf(engine_audio.volume_db, master_db + lerpf(0.0, -4.5, hi_mix), 9.0 * delta)
+		engine_audio_hi.volume_db = lerpf(engine_audio_hi.volume_db, master_db + lerpf(-28.0, -3.5, hi_mix), 9.0 * delta)
+		# Subtle speed-reactive asphalt/wind rush layer
+		if road_audio and road_audio.stream != null:
+			var road_norm := clampf(absf(current_speed) / 38.0, 0.0, 1.0)
+			road_audio.pitch_scale = lerpf(0.80, 1.45, road_norm)
+			road_audio.volume_db = lerpf(road_audio.volume_db, lerpf(-44.0, -14.0, road_norm * road_norm), 6.0 * delta)
+	elif is_ai_traffic and _passby_audio != null and _passby_audio.stream != null:
+		_passby_cd = maxf(0.0, _passby_cd - delta)
+		if _passby_cd <= 0.0 and absf(current_speed) > 4.0:
+			var dist_to_p := global_position.distance_to(GameManager.get_active_position())
+			if dist_to_p < 14.0:
+				_passby_audio.pitch_scale = randf_range(0.92, 1.15) * (1.08 if vehicle_type == "super" else 0.96)
+				_passby_audio.play()
+				_passby_cd = 3.2
 
 	if brake_light_mat:
 		var braking := (throttle < -0.05 or handbrake)
@@ -982,14 +1168,95 @@ func _physics_process(delta: float) -> void:
 			red_siren_mat.emission_energy_multiplier = 0.1
 			blue_siren_mat.emission_energy_multiplier = 0.1
 
-	# Full 360-degree GTA Vehicle Camera (gentle auto-center only after 3.5s of driving without moving mouse)
+	# Full 360-degree GTA Vehicle Camera + V key toggle (0 = far look, 1 = closer chase view!)
 	if is_player_driven:
+		if Input.is_physical_key_pressed(KEY_V) and not _v_pressed_last:
+			toggle_camera_view()
+		_v_pressed_last = Input.is_physical_key_pressed(KEY_V)
 		_cam_idle_timer += delta
 		if _cam_idle_timer > 3.5 and absf(current_speed) > 4.0:
 			_cam_orbit_yaw = lerp_angle(_cam_orbit_yaw, 0.0, 1.8 * delta)
 		cam_pivot.rotation.y = _cam_orbit_yaw
 		cam_pivot.rotation.x = _cam_orbit_pitch
-		camera.fov = lerpf(camera.fov, 76.0 + clampf(absf(current_speed) * 0.35, 0.0, 18.0), 5.0 * delta)
+		var target_dist := 4.15 if _cam_view_mode == 1 else 7.6
+		var boost_fov := 14.0 if boosting else 0.0
+		var target_fov := (66.0 if _cam_view_mode == 1 else (74.0 + clampf(absf(current_speed) * 0.30, 0.0, 14.0))) + boost_fov
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, target_dist, 8.5 * delta)
+		camera.fov = lerpf(camera.fov, target_fov, 6.0 * delta)
+		if _shake_timer > 0.0:
+			_shake_timer -= delta
+			camera.h_offset = randf_range(-_shake_strength, _shake_strength)
+			camera.v_offset = randf_range(-_shake_strength, _shake_strength) * 0.7
+		elif boosting:
+			camera.h_offset = randf_range(-0.025, 0.025)
+			camera.v_offset = randf_range(-0.018, 0.018)
+		else:
+			camera.h_offset = lerpf(camera.h_offset, 0.0, 14.0 * delta)
+			camera.v_offset = lerpf(camera.v_offset, 0.0, 14.0 * delta)
+
+func _apply_crash_damage(amount: float, head_on: float) -> void:
+	health = maxf(25.0, health - amount)
+	_damage_level = clampf(1.0 - (health / 180.0), 0.0, 1.0)
+	_dent_tilt_x = clampf(_dent_tilt_x + head_on * 0.010, 0.0, 0.042)
+	_dent_tilt_z = clampf(_dent_tilt_z + randf_range(-0.012, 0.012), -0.036, 0.036)
+	# Slightly scuff/dim glossy paint with cumulative crash damage
+	_scuff_body_paint(chassis_root, clampf(_damage_level * 0.35, 0.0, 0.35))
+
+func _scuff_body_paint(node: Node, scuff: float) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mi: MeshInstance3D = node
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_surface_override_material(s)
+			if mat is StandardMaterial3D:
+				var sm: StandardMaterial3D = mat
+				if sm != _headlight_mat and sm != brake_light_mat and sm.metallic > 0.5:
+					sm.roughness = lerpf(0.14, 0.52, scuff)
+					sm.clearcoat = lerpf(1.0, 0.35, scuff)
+	for c in node.get_children():
+		_scuff_body_paint(c, scuff)
+
+func _spawn_hood_smoke() -> void:
+	if not is_instance_valid(GameManager.main_scene):
+		return
+	var puff := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = randf_range(0.14, 0.24)
+	puff.mesh = sm
+	var pmat := StandardMaterial3D.new()
+	var shade := lerpf(0.76, 0.26, _damage_level)
+	pmat.albedo_color = Color(shade, shade, shade, 0.42 + _damage_level * 0.25)
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	puff.material_override = pmat
+	GameManager.main_scene.add_child(puff)
+	var hood_pos := global_position + (-global_transform.basis.z * 1.45) + Vector3(randf_range(-0.22, 0.22), 0.92, randf_range(-0.22, 0.22))
+	puff.global_position = hood_pos
+	var tw := create_tween()
+	tw.tween_property(puff, "global_position", hood_pos + Vector3(randf_range(-0.4, 0.4), randf_range(1.2, 2.1), randf_range(-0.4, 0.4)), 0.85)
+	tw.parallel().tween_property(puff, "scale", Vector3(2.4, 2.4, 2.4), 0.85)
+	tw.parallel().tween_property(pmat, "albedo_color:a", 0.0, 0.85)
+	tw.tween_callback(puff.queue_free)
+
+func _spawn_crash_sparks(pos: Vector3, normal: Vector3) -> void:
+	if not is_instance_valid(GameManager.main_scene):
+		return
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(1.0, 0.82, 0.25)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.65, 0.14)
+	spark_mat.emission_energy_multiplier = 7.0
+	for _k in range(8):
+		var sp := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.05, 0.05, 0.22)
+		sp.mesh = bm
+		sp.material_override = spark_mat
+		GameManager.main_scene.add_child(sp)
+		sp.global_position = pos + normal * 0.18
+		var scatter := (normal + Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.1), randf_range(-1.0, 1.0))).normalized()
+		var tw := create_tween()
+		tw.tween_property(sp, "global_position", pos + scatter * randf_range(1.2, 3.2), 0.26)
+		tw.parallel().tween_property(sp, "scale", Vector3.ZERO, 0.26)
+		tw.tween_callback(sp.queue_free)
 
 func scold_player() -> void:
 	if _scold_cd > 0.0:
@@ -1029,6 +1296,20 @@ func _compute_traffic_ai(delta: float) -> Vector2:
 
 	_avoid_timer = maxf(0.0, _avoid_timer - delta)
 	_honk_cd = maxf(0.0, _honk_cd - delta)
+
+	# Stuck recovery: if boxed in / jammed near an intersection corner for >1.4s,
+	# advance waypoint and steer firmly into the open lane so traffic NEVER deadlocks!
+	if absf(current_speed) < 0.85:
+		_stuck_timer += delta
+		if _stuck_timer > 1.4:
+			if not npc_waypoints.is_empty():
+				npc_wp_idx = (npc_wp_idx + 1) % npc_waypoints.size()
+			_avoid_dir = 1.0 if hit_l.is_empty() else (-1.0 if hit_r.is_empty() else (1.0 if randf() < 0.5 else -1.0))
+			_avoid_timer = 1.8
+			_stuck_timer = 0.0
+			return Vector2(0.55, _avoid_dir * 0.95)
+	else:
+		_stuck_timer = 0.0
 
 	if not hit_c.is_empty():
 		var hit_pos: Vector3 = hit_c["position"]

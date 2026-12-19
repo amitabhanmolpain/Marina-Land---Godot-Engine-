@@ -11,6 +11,7 @@ var vehicles_container: Node3D
 var peds_container: Node3D
 var player: CharacterBody3D
 var hud: CanvasLayer
+var _volleyball_games: Array[Dictionary] = []
 
 func _ready() -> void:
 	GameManager.main_scene = self
@@ -51,19 +52,20 @@ func _ready() -> void:
 	for item in parked_fleet:
 		_spawn_vehicle(item[0], item[1], item[2], item[3], false)
 
-	# 4. NPC-Driven Cruising Supercars (Ferrari 458 Italia, Lamborghini Aventador, Porsche 911 GT3 RS)
+	# 4. Clean ONE-WAY Clockwise Outer Coastal Avenue Loop (zero head-on nose-to-nose gridlocks!)
 	var road_loop: Array[Vector3] = [
-		Vector3(0.0, 0.02, 52.0),
-		Vector3(52.0, 0.02, 52.0),
-		Vector3(104.0, 0.02, 52.0),
-		Vector3(104.0, 0.02, 104.0),
-		Vector3(0.0, 0.02, 104.0),
 		Vector3(-52.0, 0.02, 104.0),
-		Vector3(-52.0, 0.02, 0.0),
-		Vector3(-52.0, 0.02, -52.0),
+		Vector3(0.0, 0.02, 104.0),
+		Vector3(52.0, 0.02, 104.0),
+		Vector3(104.0, 0.02, 104.0),
+		Vector3(104.0, 0.02, 52.0),
+		Vector3(104.0, 0.02, 0.0),
+		Vector3(104.0, 0.02, -52.0),
 		Vector3(52.0, 0.02, -52.0),
-		Vector3(52.0, 0.02, 0.0),
-		Vector3(0.0, 0.02, 0.0),
+		Vector3(0.0, 0.02, -52.0),
+		Vector3(-52.0, 0.02, -52.0),
+		Vector3(-52.0, 0.02, 0.0),
+		Vector3(-52.0, 0.02, 52.0),
 	]
 	var npc_cars := [
 		["super", 0, Color(0.86, 0.08, 0.08)],
@@ -71,7 +73,7 @@ func _ready() -> void:
 		["race", 4, Color(0.96, 0.58, 0.08)],
 		["porsche", 6, Color(0.92, 0.94, 0.96)],
 		["super", 8, Color(0.12, 0.36, 0.86)],
-		["race", 9, Color(0.95, 0.82, 0.12)],
+		["race", 10, Color(0.95, 0.82, 0.12)],
 	]
 	for nc in npc_cars:
 		var start_idx: int = nc[1]
@@ -91,30 +93,93 @@ func _ready() -> void:
 	_spawn_worker(Vector3(24.0, 0.36, -24.0), "mechanic")    # Inside Ocean Drive Garage
 	_spawn_worker(Vector3(18.0, 0.15, 134.0), "dancer")      # Ocean Beach Street Performer
 
-	# 6. Live Street Fights (2 pairs of brawlers throwing jabs & crosses on the street!)
-	var f1a := _spawn_worker(Vector3(-9.5, 0.25, 22.0), "fighter")
-	var f1b := _spawn_worker(Vector3(-7.6, 0.25, 22.0), "fighter")
-	f1a.fight_opponent = f1b
-	f1b.fight_opponent = f1a
-	f1b._fight_phase = f1a._fight_phase + PI
+	# 6. Live Street Fights (3 pairs of brawlers throwing jabs & crosses on the street!)
+	var fight_pairs := [
+		[Vector3(-9.5, 0.25, 22.0), Vector3(-8.05, 0.25, 22.0)],
+		[Vector3(11.2, 0.25, 10.0), Vector3(12.65, 0.25, 10.0)],
+		[Vector3(10.0, 0.15, 124.0), Vector3(11.45, 0.15, 124.0)],
+	]
+	for fp in fight_pairs:
+		var fa := _spawn_worker(fp[0], "fighter")
+		var fb := _spawn_worker(fp[1], "fighter")
+		fa.fight_opponent = fb
+		fb.fight_opponent = fa
+		fb._fight_phase = fa._fight_phase + PI
 
-	var f2a := _spawn_worker(Vector3(10.0, 0.15, 124.0), "fighter")
-	var f2b := _spawn_worker(Vector3(11.9, 0.15, 124.0), "fighter")
-	f2a.fight_opponent = f2b
-	f2b.fight_opponent = f2a
-	f2b._fight_phase = f2a._fight_phase + PI
+	# 6b. Live Beach Volleyball Games (2 courts, 2v2 players + arcing volleyball over each net!)
+	for c_idx in range(2):
+		var court_x := -10.0 if c_idx == 0 else 58.0
+		var court_center := Vector3(court_x, 0.05, 198.0)
+		var slot_defs := [
+			[Vector3(court_x - 1.85, 0.12, 194.2), -1.0, 0.0],
+			[Vector3(court_x + 1.85, 0.12, 194.2), -1.0, 2.2],
+			[Vector3(court_x - 1.85, 0.12, 201.8), 1.0, 1.1],
+			[Vector3(court_x + 1.85, 0.12, 201.8), 1.0, 3.3],
+		]
+		var court_players: Array[Vector3] = []
+		for sd in slot_defs:
+			var vp := _spawn_worker(sd[0], "volleyball")
+			vp.volleyball_side = sd[1]
+			vp.volleyball_hit_phase = sd[2]
+			vp.volleyball_court_center = court_center
+			court_players.append(sd[0] + Vector3(0.0, 1.85, 0.0))
+		var ball := MeshInstance3D.new()
+		var bmesh := SphereMesh.new()
+		bmesh.radius = 0.15
+		bmesh.height = 0.30
+		ball.mesh = bmesh
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.98, 0.88, 0.22)
+		bmat.roughness = 0.45
+		ball.material_override = bmat
+		add_child(ball)
+		ball.global_position = court_center + Vector3(0.0, 2.8, 0.0)
+		_volleyball_games.append({
+			"ball": ball,
+			"pts": court_players,
+			"phase": float(c_idx) * 1.4,
+		})
 
-	# 7. Calm Everyday Walking Citizens living their own lives along Vice Coast sidewalks & beach!
+	# 6c. Beach Couples Holding Hands strolling together along the sand & boardwalk!
+	var couple_routes := [
+		[Vector3(-18.0, 0.12, 168.0), Vector3(16.0, 0.12, 168.0)],
+		[Vector3(24.0, 0.12, 174.0), Vector3(62.0, 0.12, 174.0)],
+		[Vector3(-10.0, 0.24, 140.0), Vector3(36.0, 0.24, 140.0)],
+	]
+	for cr in couple_routes:
+		var pa: Vector3 = cr[0]
+		var pb: Vector3 = cr[1]
+		var ca := _spawn_worker(pa, "couple")
+		var cb := _spawn_worker(pa + Vector3(0.0, 0.0, 0.68), "couple")
+		ca.couple_leader = true
+		cb.couple_leader = false
+		ca.hand_partner = cb
+		cb.hand_partner = ca
+		ca.hand_side = 1.0
+		cb.hand_side = -1.0
+		ca.couple_patrol_a = pa
+		ca.couple_patrol_b = pb
+		cb.couple_patrol_a = pa
+		cb.couple_patrol_b = pb
+
+	# 7. Lively Walking Citizens along Ocean Drive sidewalks & bustling Ocean Beach shoreline!
 	for i in range(18):
 		var ppos: Vector3
 		if i < 6:
 			ppos = Vector3(randf_range(-16.0, 16.0), 0.25, randf_range(-12.0, 42.0))
 		elif i < 12:
-			# Beachgoers strolling along Ocean Beach!
 			ppos = Vector3(randf_range(-35.0, 85.0), 0.15, randf_range(120.0, 148.0))
 		else:
 			ppos = city_world.get_random_sidewalk_spawn()
 		_spawn_pedestrian(ppos, false)
+
+	# Extra lively crowd filling Ocean Beach sand, boardwalk, umbrellas & shoreline!
+	_spawn_worker(Vector3(-14.0, 0.12, 166.0), "dancer")
+	_spawn_worker(Vector3(44.0, 0.12, 170.0), "dancer")
+	for b in range(16):
+		var bx := randf_range(-58.0, 112.0)
+		var bz := randf_range(148.0, 206.0)
+		_spawn_pedestrian(Vector3(bx, 0.12, bz), false)
 
 	# 6. HUD
 	hud = CanvasLayer.new()
@@ -128,6 +193,27 @@ func _ready() -> void:
 		GameManager.start_checkpoint_race()
 	else:
 		GameManager.push_notification("WELCOME TO MARINA LAND", "WASD Move | F Drive | E Talk to Citizens | M Beach Race", Color(1.0, 0.56, 0.80))
+
+func _process(delta: float) -> void:
+	# Animate beach volleyballs in crisp parabolic rallies over both nets!
+	var rally_order := [0, 2, 1, 3]
+	for g in _volleyball_games:
+		var ball: Node3D = g["ball"]
+		if not is_instance_valid(ball):
+			continue
+		g["phase"] = float(g["phase"]) + delta * 0.92
+		var p_total: float = g["phase"]
+		var idx_a: int = rally_order[int(floor(p_total)) % rally_order.size()]
+		var idx_b: int = rally_order[(int(floor(p_total)) + 1) % rally_order.size()]
+		var frac: float = fmod(p_total, 1.0)
+		var pts: Array = g["pts"]
+		var from_p: Vector3 = pts[idx_a]
+		var to_p: Vector3 = pts[idx_b]
+		var pos := from_p.lerp(to_p, frac)
+		pos.y += sin(frac * PI) * 2.55
+		ball.global_position = pos
+		ball.rotation.x += delta * 5.0
+		ball.rotation.z += delta * 3.5
 
 func _spawn_vehicle(vtype: String, pos: Vector3, yaw: float, col: Color, ai_mode: bool) -> CharacterBody3D:
 	var v := CharacterBody3D.new()

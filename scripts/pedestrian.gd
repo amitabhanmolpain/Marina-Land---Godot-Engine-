@@ -5,19 +5,47 @@ static var _next_style_idx: int = 0
 
 var is_police: bool = false
 var is_female: bool = false
-var work_role: String = "" # "", "receptionist", "barista", "mechanic", "dancer", "fighter"
+var work_role: String = "" # "", "receptionist", "barista", "mechanic", "dancer", "fighter", "volleyball", "couple"
 var work_anchor: Vector3 = Vector3.ZERO
 var fight_opponent: Node3D = null
 var _fight_phase: float = 0.0
+var _fight_recoil: float = 0.0
+var _fight_sfx_cd: float = 0.0
+var volleyball_side: float = -1.0
+var volleyball_hit_phase: float = 0.0
+var volleyball_court_center: Vector3 = Vector3.ZERO
+var hand_partner: Node3D = null
+var hand_side: float = 0.0 # +1.0 = partner on right, -1.0 = partner on left
+var couple_leader: bool = false
+var couple_patrol_a: Vector3 = Vector3.ZERO
+var couple_patrol_b: Vector3 = Vector3.ZERO
+var couple_dir_to_b: bool = true
 var _skeleton: Skeleton3D = null
 var _bone_ids: Dictionary = {}
 var _custom_rig: Dictionary = {}
 var _use_custom_rig: bool = false
 var _gait_phase: float = 0.0
 var _gait_blend: float = 0.0
+var _face_meshes: Array[Dictionary] = []
+var _eyelids: Array[MeshInstance3D] = []
+var _blink_timer: float = 2.0
+var _blink_prog: float = -1.0
+var _blink_double: bool = false
+var _talk_lip_t: float = 0.0
+var _eye_look_t: float = 0.0
+var _skin_color_cache: Color = Color(0.88, 0.76, 0.66)
 var _walk_shader_mats: Array[ShaderMaterial] = []
 var _walk_phase: float = 0.0
 var _walk_amp: float = 0.0
+var _last_moved_speed: float = 0.0
+var _knockdown_timer: float = 0.0
+var _hit_stage: int = 0 # 0=none, 1=airborne tumble, 2=bounced/sliding/down, 3=standing up
+var _hit_bounced: bool = false
+var _hit_spin_x: float = 0.0
+var _hit_spin_z: float = 0.0
+var _hit_flail_t: float = 0.0
+var _hit_from_player: bool = false
+var _hit_dir: Vector3 = Vector3.FORWARD
 var citizen_name: String = "Marcus"
 var dialogue_text: String = "Beautiful morning in Los Santos!"
 var dialogue_mp3: String = "res://assets/audio/dialogues/dlg_0.mp3"
@@ -94,7 +122,7 @@ func _build_visuals() -> void:
 		_apply_unique_npc_style(glb_ped, style_idx)
 	_gait_phase = randf_range(0.0, TAU)
 
-	_stroll_speed = randf_range(1.05, 1.32)
+	_stroll_speed = randf_range(1.12, 1.38)
 	_life_timer = randf_range(5.0, 12.0)
 	if is_female:
 		var f_lines := [
@@ -126,10 +154,13 @@ func _build_visuals() -> void:
 		body_root.add_child(glb_ped)
 		_skeleton = GameManager.find_skeleton(glb_ped)
 		if _skeleton != null:
-			for bname in ["Hips", "Spine", "Spine1", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"]:
+			for bname in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftEye", "RightEye", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"]:
 				var idx := _skeleton.find_bone(bname)
 				if idx != -1:
 					_bone_ids[bname] = idx
+			_setup_eyelids()
+		_collect_face_morph_meshes(glb_ped)
+		_blink_timer = randf_range(0.6, 4.2)
 
 		# Realistic active worker & street roles with upgraded Edge TTS voice lines!
 		if work_role == "receptionist":
@@ -153,6 +184,15 @@ func _build_visuals() -> void:
 			dialogue_text = "Careful crossing the boulevard, man. People in those Lamborghinis and Porsches drive like they own Vice Coast."
 			dialogue_mp3 = "res://assets/audio/dialogues/dlg_2.mp3"
 			_fight_phase = randf_range(0.0, TAU)
+		elif work_role == "volleyball":
+			citizen_name = "Elena (Beach Volleyball)"
+			dialogue_text = "Nothing beats a sunny morning on Ocean Beach! The water looks like pure turquoise glass today."
+			dialogue_mp3 = "res://assets/audio/dialogues/dlg_1.mp3"
+		elif work_role == "couple":
+			citizen_name = "Sofia (Ocean Beach Visitor)"
+			dialogue_text = "Love your suit and hat! Very classic Vice Coast style. You staying at the Ocean View Hotel?"
+			dialogue_mp3 = "res://assets/audio/dialogues/dlg_3.mp3"
+			_stroll_speed = 0.96
 
 		if _skeleton != null:
 			var has_mixamo_legs := (
@@ -184,7 +224,7 @@ func _build_visuals() -> void:
 					elif work_role == "receptionist" and anim_player.has_animation("Talk"):
 						anim_player.play("Talk")
 						_current_anim = "Talk"
-					elif work_role == "fighter" and anim_player.has_animation("Idle"):
+					elif (work_role == "fighter" or work_role == "volleyball") and anim_player.has_animation("Idle"):
 						anim_player.play("Idle")
 						_current_anim = "Idle"
 					elif anim_player.has_animation("Walk"):
@@ -205,36 +245,35 @@ func _build_visuals() -> void:
 	right_arm = Node3D.new()
 
 func _apply_unique_npc_style(root: Node3D, idx: int) -> void:
-	# Deterministic unique visual palette per spawned NPC so zero duplicates ever appear on screen!
+	# Realistic, cohesive coastal Miami wardrobe palettes (matte linen, denim, navy, khaki, earth tones — zero neon plastic look!)
 	var top_palette := [
-		Color(0.96, 0.34, 0.44), Color(0.18, 0.72, 0.78), Color(0.98, 0.78, 0.22),
-		Color(0.46, 0.36, 0.88), Color(0.24, 0.68, 0.40), Color(0.96, 0.50, 0.20),
-		Color(0.16, 0.32, 0.68), Color(0.86, 0.86, 0.90), Color(0.76, 0.16, 0.38),
-		Color(0.32, 0.58, 0.26), Color(0.14, 0.16, 0.22), Color(0.94, 0.62, 0.76),
-		Color(0.58, 0.40, 0.24), Color(0.20, 0.52, 0.76), Color(0.92, 0.22, 0.18),
+		Color(0.86, 0.84, 0.80), Color(0.18, 0.28, 0.42), Color(0.68, 0.34, 0.28),
+		Color(0.24, 0.36, 0.30), Color(0.76, 0.68, 0.56), Color(0.16, 0.17, 0.20),
+		Color(0.32, 0.44, 0.58), Color(0.58, 0.42, 0.34), Color(0.82, 0.72, 0.66),
+		Color(0.36, 0.24, 0.28), Color(0.26, 0.48, 0.46), Color(0.64, 0.56, 0.44),
 	]
 	var bottom_palette := [
-		Color(0.16, 0.20, 0.30), Color(0.88, 0.85, 0.78), Color(0.12, 0.12, 0.15),
-		Color(0.36, 0.28, 0.20), Color(0.22, 0.42, 0.58), Color(0.62, 0.58, 0.50),
-		Color(0.28, 0.18, 0.26), Color(0.18, 0.30, 0.24),
+		Color(0.15, 0.19, 0.28), Color(0.72, 0.66, 0.56), Color(0.12, 0.13, 0.16),
+		Color(0.26, 0.24, 0.22), Color(0.22, 0.34, 0.48), Color(0.46, 0.42, 0.36),
 	]
 	var shoe_palette := [
-		Color(0.94, 0.94, 0.96), Color(0.14, 0.14, 0.16), Color(0.58, 0.32, 0.18),
-		Color(0.86, 0.18, 0.22), Color(0.18, 0.42, 0.78),
+		Color(0.86, 0.85, 0.82), Color(0.14, 0.14, 0.16), Color(0.42, 0.26, 0.16),
+		Color(0.24, 0.20, 0.18),
 	]
 	var hair_palette := [
-		Color(0.10, 0.08, 0.07), Color(0.36, 0.22, 0.12), Color(0.76, 0.58, 0.32),
-		Color(0.48, 0.18, 0.10), Color(0.24, 0.20, 0.18), Color(0.62, 0.46, 0.26),
+		Color(0.09, 0.07, 0.06), Color(0.28, 0.18, 0.11), Color(0.58, 0.44, 0.26),
+		Color(0.38, 0.18, 0.10), Color(0.18, 0.15, 0.13),
 	]
 	var skin_palette := [
-		Color(1.0, 0.94, 0.90), Color(0.92, 0.82, 0.74), Color(0.82, 0.68, 0.56),
-		Color(0.70, 0.54, 0.42), Color(0.58, 0.42, 0.32),
+		Color(0.96, 0.88, 0.82), Color(0.88, 0.76, 0.66), Color(0.78, 0.64, 0.52),
+		Color(0.66, 0.50, 0.38), Color(0.54, 0.38, 0.28),
 	]
 	var top_col: Color = top_palette[idx % top_palette.size()]
 	var bot_col: Color = bottom_palette[(idx * 3 + 1) % bottom_palette.size()]
 	var shoe_col: Color = shoe_palette[(idx * 2 + 1) % shoe_palette.size()]
 	var hair_col: Color = hair_palette[(idx * 5) % hair_palette.size()]
 	var skin_col: Color = skin_palette[(idx * 2) % skin_palette.size()]
+	_skin_color_cache = skin_col
 	_tint_npc_materials_rec(root, top_col, bot_col, shoe_col, hair_col, skin_col)
 
 func _tint_npc_materials_rec(node: Node, top_c: Color, bot_c: Color, shoe_c: Color, hair_c: Color, skin_c: Color) -> void:
@@ -247,14 +286,24 @@ func _tint_npc_materials_rec(node: Node, top_c: Color, bot_c: Color, shoe_c: Col
 				var dup: BaseMaterial3D = mat.duplicate()
 				if mname.contains("outfit_top"):
 					dup.albedo_color = top_c
+					dup.roughness = 0.88
+					dup.metallic = 0.0
 				elif mname.contains("outfit_bottom"):
 					dup.albedo_color = bot_c
+					dup.roughness = 0.90
+					dup.metallic = 0.0
 				elif mname.contains("footwear"):
 					dup.albedo_color = shoe_c
+					dup.roughness = 0.44
+					dup.metallic = 0.05
 				elif mname.contains("hair") or mname.contains("beard") or mname.contains("headwear"):
 					dup.albedo_color = hair_c
+					dup.roughness = 0.72
+					dup.metallic = 0.0
 				elif mname.contains("skin") or mname.contains("body"):
 					dup.albedo_color = skin_c
+					dup.roughness = 0.56
+					dup.metallic = 0.0
 				mi.set_surface_override_material(s, dup)
 	for c in node.get_children():
 		_tint_npc_materials_rec(c, top_c, bot_c, shoe_c, hair_c, skin_c)
@@ -302,12 +351,31 @@ func _pick_new_walk_dir() -> void:
 	walk_dir = dirs[randi() % dirs.size()]
 	_dir_timer = randf_range(8.0, 16.0)
 
-func apply_push(impulse: Vector3) -> void:
+func apply_push(impulse: Vector3, from_player_car: bool = false) -> void:
 	if is_dead:
 		return
-	# Clean grounded horizontal push (no unrealistic vertical rocket launching!)
-	velocity.x += clampf(impulse.x, -5.0, 5.0)
-	velocity.z += clampf(impulse.z, -5.0, 5.0)
+	var strength := impulse.length()
+	var h_dir := Vector3(impulse.x, 0.0, impulse.z)
+	if h_dir.length() > 0.05:
+		_hit_dir = h_dir.normalized()
+	else:
+		_hit_dir = -global_transform.basis.z
+	velocity.x += clampf(impulse.x * 1.45, -13.5, 13.5)
+	velocity.z += clampf(impulse.z * 1.45, -13.5, 13.5)
+	if strength > 2.2 and _hit_stage == 0:
+		# Realistic 3-stage car-hit pedestrian physics: launch & tumble -> ground bounce & slide -> dazed stand-up!
+		_hit_stage = 1
+		_hit_bounced = false
+		_hit_from_player = from_player_car
+		_knockdown_timer = 3.2
+		_hit_flail_t = 0.0
+		velocity.y = clampf(strength * 0.85, 4.6, 7.6)
+		_hit_spin_x = -clampf(strength * 0.72, 4.8, 8.2)
+		_hit_spin_z = randf_range(-2.6, 2.6)
+		# Turn face away from or toward impact naturally
+		body_root.rotation.y = atan2(-_hit_dir.x, -_hit_dir.z)
+		if from_player_car:
+			GameManager.play_sfx("impact", randf_range(0.95, 1.18), -11.0)
 
 func talk_to_player(player_pos: Vector3) -> void:
 	if is_dead:
@@ -328,6 +396,56 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
+
+	if _hit_stage > 0:
+		_knockdown_timer -= delta
+		_hit_flail_t += delta
+		var fric := 1.4 if _hit_stage == 1 else 5.2
+		velocity.x = lerpf(velocity.x, 0.0, fric * delta)
+		velocity.z = lerpf(velocity.z, 0.0, fric * delta)
+		move_and_slide()
+		if anim_player != null and _current_anim != "Idle" and anim_player.has_animation("Idle"):
+			anim_player.play("Idle", 0.10)
+			_current_anim = "Idle"
+		if _hit_stage == 1:
+			# Mid-air tumble over the hood with realistic arm/leg flail!
+			body_root.rotation.x += _hit_spin_x * delta
+			body_root.rotation.z += _hit_spin_z * delta
+			body_root.position.y = lerpf(body_root.position.y, 0.45, 10.0 * delta)
+			_apply_ragdoll_flail_pose(true)
+			if is_on_floor() and _hit_flail_t > 0.16:
+				if not _hit_bounced:
+					_hit_bounced = true
+					velocity.y = 2.5
+					_hit_spin_x *= 0.35
+					_hit_spin_z *= 0.35
+					if _hit_from_player:
+						GameManager.play_sfx("jump", 0.72, -16.0)
+				else:
+					_hit_stage = 2
+					_knockdown_timer = 1.9
+		elif _hit_stage == 2:
+			# Flat crumpled slide/rest on pavement with relaxed splayed arms & head turned aside
+			body_root.rotation.x = lerp_angle(body_root.rotation.x, -PI * 0.49, 8.5 * delta)
+			body_root.rotation.z = lerp_angle(body_root.rotation.z, 0.18, 6.0 * delta)
+			body_root.position.y = lerpf(body_root.position.y, 0.24, 9.0 * delta)
+			_apply_ragdoll_flail_pose(false)
+			if _knockdown_timer <= 0.0:
+				_hit_stage = 3
+				_knockdown_timer = 0.72
+		elif _hit_stage == 3:
+			# Dazed push-up & stand-up recovery!
+			body_root.rotation.x = lerp_angle(body_root.rotation.x, 0.0, 6.5 * delta)
+			body_root.rotation.z = lerp_angle(body_root.rotation.z, 0.0, 6.5 * delta)
+			body_root.position.y = lerpf(body_root.position.y, 0.0, 7.5 * delta)
+			_set_bone_rest_euler("Spine1", Vector3(0.28 * clampf(_knockdown_timer / 0.72, 0.0, 1.0), 0.0, 0.0))
+			if _knockdown_timer <= 0.0:
+				_hit_stage = 0
+				body_root.rotation.x = 0.0
+				body_root.rotation.z = 0.0
+				body_root.position.y = 0.0
+				flee_from(global_position - _hit_dir * 6.0)
+		return
 
 	var speed := 2.4
 	var desired_dir := walk_dir
@@ -361,13 +479,59 @@ func _physics_process(delta: float) -> void:
 		desired_dir = desired_dir.normalized() if desired_dir.length() > 0.1 else walk_dir
 		speed = 6.2
 	elif work_role == "fighter":
-		# Heated street confrontation using 100% real motion-capture Talk/Work gestures (no broken Euler arm twists!)
 		speed = 0.0
 		if is_instance_valid(fight_opponent):
 			var to_opp := fight_opponent.global_position - global_position
 			to_opp.y = 0.0
 			if to_opp.length() > 0.1:
 				desired_dir = to_opp.normalized()
+	elif work_role == "volleyball":
+		# Stay grounded on court side facing over the net with gentle lateral shuffle
+		var side_z := -volleyball_side
+		desired_dir = Vector3(0.0, 0.0, side_z).normalized()
+		var t_vb := Time.get_ticks_msec() * 0.001 + volleyball_hit_phase
+		var target_x := work_anchor.x + sin(t_vb * 1.35) * 0.72
+		var target_z := work_anchor.z + cos(t_vb * 1.05) * 0.36
+		var to_slot := Vector3(target_x - global_position.x, 0.0, target_z - global_position.z)
+		if to_slot.length() > 0.12:
+			speed = clampf(to_slot.length() * 2.2, 0.4, 1.35)
+			walk_dir = to_slot.normalized()
+		else:
+			speed = 0.0
+	elif work_role == "couple":
+		speed = _stroll_speed
+		if couple_leader:
+			var target_pt := couple_patrol_b if couple_dir_to_b else couple_patrol_a
+			var to_pt := target_pt - global_position
+			to_pt.y = 0.0
+			if to_pt.length() < 1.2:
+				couple_dir_to_b = not couple_dir_to_b
+				target_pt = couple_patrol_b if couple_dir_to_b else couple_patrol_a
+				to_pt = target_pt - global_position
+				to_pt.y = 0.0
+			if to_pt.length() > 0.05:
+				desired_dir = to_pt.normalized()
+				walk_dir = desired_dir
+		elif is_instance_valid(hand_partner):
+			var p_dir: Vector3 = hand_partner.walk_dir
+			p_dir.y = 0.0
+			if p_dir.length() < 0.05:
+				p_dir = Vector3(1.0, 0.0, 0.0)
+			p_dir = p_dir.normalized()
+			var p_right := p_dir.cross(Vector3.UP).normalized()
+			# Stay directly beside partner so inner arms clasp hands!
+			var offset_sign: float = -hand_side
+			var target_pos := hand_partner.global_position + p_right * (offset_sign * 0.68)
+			var to_partner_slot := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
+			if to_partner_slot.length() > 0.06:
+				var follow_dir := to_partner_slot.normalized()
+				speed = clampf(hand_partner._stroll_speed + to_partner_slot.length() * 2.4, 0.4, 2.6)
+				walk_dir = p_dir
+				desired_dir = follow_dir.lerp(p_dir, 0.55).normalized()
+			else:
+				speed = hand_partner._stroll_speed
+				desired_dir = p_dir
+				walk_dir = p_dir
 	elif work_role == "barista" or work_role == "receptionist" or work_role == "dancer":
 		speed = 0.0
 		desired_dir = Vector3(0.0, 0.0, 1.0)
@@ -406,7 +570,7 @@ func _physics_process(delta: float) -> void:
 
 	# Real obstacle avoidance raycast + NPC-to-NPC physical separation so nobody clips or slides into obstacles!
 	var sep_vec := Vector3.ZERO
-	if speed > 0.2 and desired_dir.length() > 0.1:
+	if speed > 0.2 and desired_dir.length() > 0.1 and work_role != "couple" and work_role != "volleyball":
 		var space := get_world_3d().direct_space_state
 		var ray_from := global_position + Vector3(0.0, 0.9, 0.0)
 		var ray_q := PhysicsRayQueryParameters3D.create(ray_from, ray_from + desired_dir * 2.4)
@@ -439,39 +603,41 @@ func _physics_process(delta: float) -> void:
 	if is_on_wall() and speed > 0.2:
 		walk_dir = walk_dir.rotated(Vector3.UP, PI * 0.5).normalized()
 
-	# Rotate smoothly toward actual movement direction (or target facing when stopped/talking)
+	# Smooth heading rotation & exact 1:1 stride-locked animation sync (zero foot skating or jerky turns!)
 	var actual_disp := Vector2(global_position.x - _prev_pos.x, global_position.z - _prev_pos.z)
 	var moved_speed := actual_disp.length() / maxf(delta, 0.001)
-	if moved_speed > 0.18:
+	if moved_speed > 0.22 and work_role != "volleyball":
 		var move_rot := atan2(-actual_disp.x, -actual_disp.y)
-		body_root.rotation.y = lerp_angle(body_root.rotation.y, move_rot, 10.0 * delta)
+		if work_role == "couple" and walk_dir.length() > 0.1:
+			move_rot = atan2(-walk_dir.x, -walk_dir.z)
+		body_root.rotation.y = lerp_angle(body_root.rotation.y, move_rot, 6.5 * delta)
 	elif desired_dir.length() > 0.1:
 		var target_rot := atan2(-desired_dir.x, -desired_dir.z)
-		body_root.rotation.y = lerp_angle(body_root.rotation.y, target_rot, 8.5 * delta)
+		body_root.rotation.y = lerp_angle(body_root.rotation.y, target_rot, 6.0 * delta)
 
-	# Zero-slide Animation Sync: driven by ACTUAL physical ground displacement speed (moved_speed), not desired speed!
 	if anim_player != null:
 		var wanted := "Idle"
-		if work_role == "fighter":
-			wanted = "Talk" if (int(Time.get_ticks_msec() / 2200.0) % 2 == 0) else "Work"
+		if work_role == "fighter" or work_role == "volleyball":
+			wanted = "Idle"
 		elif _talk_timer > 0.0 or _life_state == "chat" or work_role == "receptionist":
 			wanted = "Talk"
 		elif work_role == "dancer":
 			wanted = "Dance"
-		elif (work_role == "barista" or (work_role == "mechanic" and moved_speed < 0.18)):
+		elif (work_role == "barista" or (work_role == "mechanic" and moved_speed < 0.22)):
 			wanted = "Work"
 		elif moved_speed > 3.6 and anim_player.has_animation("Run"):
 			wanted = "Run"
-			anim_player.speed_scale = clampf(moved_speed / 3.8, 0.9, 1.45)
-		elif moved_speed > 0.18 and anim_player.has_animation("Walk"):
+			anim_player.speed_scale = clampf(moved_speed / 4.2, 0.85, 1.35)
+		elif moved_speed > 0.22 and anim_player.has_animation("Walk"):
 			wanted = "Walk"
-			# Exact 1:1 stride lock for m_walk.glb (1.917s cycle -> ~1.05 m/s natural speed) — ZERO foot sliding!
-			anim_player.speed_scale = clampf(moved_speed / 1.05, 0.75, 1.55)
+			anim_player.speed_scale = clampf(moved_speed / (1.05 if is_female else 1.22), 0.72, 1.32)
 		else:
 			anim_player.speed_scale = 1.0
 		if wanted != _current_anim and anim_player.has_animation(wanted):
-			anim_player.play(wanted, 0.16)
+			anim_player.play(wanted, 0.24)
 			_current_anim = wanted
+		# Store displacement speed so _process layers crisp arm-swing right after AnimationPlayer evaluates!
+		_last_moved_speed = moved_speed
 		return
 
 	if _use_custom_rig and _skeleton != null:
@@ -554,6 +720,243 @@ func _attach_ped_shader_rec(node: Node, sh: Shader) -> void:
 			_walk_shader_mats.append(smat)
 	for c in node.get_children():
 		_attach_ped_shader_rec(c, sh)
+
+func _apply_ragdoll_flail_pose(airborne: bool) -> void:
+	if _skeleton == null:
+		return
+	if airborne:
+		var fl := sin(_hit_flail_t * 16.0)
+		_set_bone_rest_euler("LeftArm", Vector3(-1.35 + fl * 0.55, 0.2, 0.78))
+		_set_bone_rest_euler("RightArm", Vector3(-1.25 - fl * 0.55, -0.2, -0.78))
+		_set_bone_rest_euler("LeftForeArm", Vector3(-0.45 - absf(fl) * 0.45, 0.0, 0.0))
+		_set_bone_rest_euler("RightForeArm", Vector3(-0.45 - absf(fl) * 0.45, 0.0, 0.0))
+		_set_bone_rest_euler("Spine1", Vector3(-0.22, fl * 0.25, 0.0))
+		_set_bone_rest_euler("Head", Vector3(-0.32, fl * 0.35, 0.0))
+	else:
+		# Relaxed crumpled ground pose (arms splayed, head turned to the side)
+		_set_bone_rest_euler("LeftArm", Vector3(-0.35, 0.15, 1.05))
+		_set_bone_rest_euler("RightArm", Vector3(-0.55, -0.15, -0.82))
+		_set_bone_rest_euler("LeftForeArm", Vector3(-0.55, 0.0, 0.0))
+		_set_bone_rest_euler("RightForeArm", Vector3(-0.78, 0.0, 0.0))
+		_set_bone_rest_euler("Spine1", Vector3(0.08, 0.0, 0.12))
+		_set_bone_rest_euler("Head", Vector3(0.12, 0.48, 0.18))
+	# Shocked open-mouth expression on impact!
+	for fm in _face_meshes:
+		var mi: MeshInstance3D = fm["mi"]
+		var oi: int = fm["open"]
+		if is_instance_valid(mi) and oi != -1:
+			mi.set_blend_shape_value(oi, 0.85 if airborne else 0.22)
+
+func _process(delta: float) -> void:
+	if is_dead:
+		return
+	if _hit_stage == 1 or _hit_stage == 2:
+		_apply_ragdoll_flail_pose(_hit_stage == 1)
+		return
+	if _hit_stage > 0:
+		return
+	_update_facial_animation(delta)
+	if work_role == "fighter":
+		_animate_street_fight(delta)
+		return
+	if work_role == "volleyball":
+		_animate_volleyball(delta)
+		return
+	if work_role == "couple" and is_instance_valid(hand_partner):
+		_apply_holding_hands(delta, _last_moved_speed)
+		return
+	_apply_natural_arm_swing(delta, _last_moved_speed)
+
+func _collect_face_morph_meshes(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mi: MeshInstance3D = node
+		var m_open := mi.find_blend_shape_by_name("mouthOpen")
+		var m_smile := mi.find_blend_shape_by_name("mouthSmile")
+		if m_open != -1 or m_smile != -1:
+			_face_meshes.append({
+				"mi": mi,
+				"open": m_open,
+				"smile": m_smile,
+			})
+	for c in node.get_children():
+		_collect_face_morph_meshes(c)
+
+func _setup_eyelids() -> void:
+	if _skeleton == null:
+		return
+	var lid_mat := StandardMaterial3D.new()
+	lid_mat.albedo_color = _skin_color_cache.darkened(0.08)
+	lid_mat.roughness = 0.62
+	for eye_bone in ["LeftEye", "RightEye"]:
+		if not _bone_ids.has(eye_bone):
+			continue
+		var attach := BoneAttachment3D.new()
+		attach.bone_name = eye_bone
+		_skeleton.add_child(attach)
+		var lid := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.0155
+		sm.height = 0.031
+		lid.mesh = sm
+		lid.position = Vector3(0.0, 0.012, 0.008)
+		lid.scale = Vector3(1.18, 0.01, 0.78)
+		lid.visible = false
+		lid.material_override = lid_mat
+		attach.add_child(lid)
+		_eyelids.append(lid)
+
+func _update_facial_animation(delta: float) -> void:
+	# 1. Natural random eye blinking (140ms close->open + occasional double-blink!)
+	_blink_timer -= delta
+	if _blink_prog < 0.0 and _blink_timer <= 0.0:
+		_blink_prog = 0.0
+		_blink_double = (randf() < 0.22)
+	var blink_amt := 0.0
+	if _blink_prog >= 0.0:
+		_blink_prog += delta
+		var dur := 0.14
+		if _blink_prog < dur:
+			var u := _blink_prog / dur
+			blink_amt = sin(u * PI)
+		else:
+			_blink_prog = -1.0
+			if _blink_double:
+				_blink_double = false
+				_blink_timer = 0.11
+			else:
+				_blink_timer = randf_range(2.4, 5.6)
+	for lid in _eyelids:
+		if is_instance_valid(lid):
+			var closed := blink_amt > 0.04
+			lid.visible = closed
+			if closed:
+				lid.scale.y = clampf(blink_amt * 1.15, 0.05, 1.18)
+				lid.position.y = lerpf(0.013, 0.0, blink_amt)
+
+	# 2. Subtle natural eye glance micro-movements
+	_eye_look_t += delta
+	var eye_yaw := sin(_eye_look_t * 0.65) * 0.06 + sin(_eye_look_t * 1.7) * 0.025
+	var eye_pitch := sin(_eye_look_t * 0.45 + 1.1) * 0.03
+	_set_bone_rest_euler("LeftEye", Vector3(eye_pitch, eye_yaw, 0.0))
+	_set_bone_rest_euler("RightEye", Vector3(eye_pitch, eye_yaw, 0.0))
+
+	# 3. Lip-sync mouthOpen / mouthSmile blend shapes + conversational head nods while speaking!
+	var is_speaking := (_talk_timer > 0.0 or work_role == "receptionist")
+	var target_open := 0.0
+	var target_smile := 0.08
+	if is_speaking:
+		_talk_lip_t += delta * 11.5
+		var syllables := 0.5 + 0.5 * sin(_talk_lip_t) * cos(_talk_lip_t * 0.43)
+		var env := 0.55 + 0.45 * sin(_talk_lip_t * 0.24)
+		target_open = clampf(syllables * env * 0.92, 0.04, 0.92)
+		target_smile = 0.28 + 0.18 * sin(_talk_lip_t * 0.19)
+		# Conversational head nods & natural slight tilt while speaking
+		var nod_x := sin(_talk_lip_t * 0.34) * 0.08
+		var tilt_z := sin(_talk_lip_t * 0.21) * 0.06
+		var turn_y := sin(_talk_lip_t * 0.16) * 0.09
+		_set_bone_rest_euler("Head", Vector3(nod_x, turn_y, tilt_z))
+		_set_bone_rest_euler("Neck", Vector3(nod_x * 0.4, turn_y * 0.35, tilt_z * 0.3))
+	elif work_role == "couple" or work_role == "dancer" or work_role == "volleyball":
+		target_smile = 0.42
+	elif work_role == "fighter":
+		target_open = 0.35 * maxf(0.0, sin(_fight_phase))
+		target_smile = 0.0
+
+	for fm in _face_meshes:
+		var mi: MeshInstance3D = fm["mi"]
+		if not is_instance_valid(mi):
+			continue
+		var oi: int = fm["open"]
+		var si: int = fm["smile"]
+		if oi != -1:
+			var cur_o := mi.get_blend_shape_value(oi)
+			mi.set_blend_shape_value(oi, lerpf(cur_o, target_open, 18.0 * delta))
+		if si != -1:
+			var cur_s := mi.get_blend_shape_value(si)
+			mi.set_blend_shape_value(si, lerpf(cur_s, target_smile, 8.0 * delta))
+
+func _set_bone_rest_euler(bname: String, euler: Vector3) -> void:
+	if _skeleton == null or not _bone_ids.has(bname):
+		return
+	var idx: int = _bone_ids[bname]
+	var base_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+	_skeleton.set_bone_pose_rotation(idx, base_q * Quaternion.from_euler(euler))
+
+func _apply_holding_hands(delta: float, moved_speed: float) -> void:
+	if _skeleton == null or _talk_timer > 0.0:
+		return
+	var swing_amp := clampf(moved_speed / 1.15, 0.0, 1.0)
+	_gait_phase += delta * clampf(moved_speed * 5.0, 3.6, 8.0)
+	var s := sin(_gait_phase) * 0.36 * swing_amp
+	# Outer arm swings naturally while inner arm reaches slightly across to hold partner's hand!
+	if hand_side > 0.0:
+		# Partner is on our RIGHT -> hold RIGHT arm slightly forward/inward, swing LEFT arm freely
+		_set_bone_rest_euler("LeftArm", Vector3(s, 0.0, -0.06))
+		_set_bone_rest_euler("LeftForeArm", Vector3(-0.20 - maxf(0.0, -sin(_gait_phase)) * 0.28 * swing_amp, 0.0, 0.0))
+		_set_bone_rest_euler("RightArm", Vector3(-0.34 + sin(_gait_phase) * 0.06, -0.18, -0.44))
+		_set_bone_rest_euler("RightForeArm", Vector3(-0.36, -0.12, 0.0))
+	else:
+		# Partner is on our LEFT -> hold LEFT arm slightly forward/inward, swing RIGHT arm freely
+		_set_bone_rest_euler("RightArm", Vector3(-s, 0.0, 0.06))
+		_set_bone_rest_euler("RightForeArm", Vector3(-0.20 - maxf(0.0, sin(_gait_phase)) * 0.28 * swing_amp, 0.0, 0.0))
+		_set_bone_rest_euler("LeftArm", Vector3(-0.34 + sin(_gait_phase) * 0.06, 0.18, 0.44))
+		_set_bone_rest_euler("LeftForeArm", Vector3(-0.36, 0.12, 0.0))
+
+func _animate_volleyball(delta: float) -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	var cycle := fmod(t + volleyball_hit_phase, 2.2)
+	var jump_h := 0.0
+	var reach := 0.0
+	if cycle < 0.45:
+		# Energetic jump & overhead set/spike!
+		var p := cycle / 0.45
+		jump_h = sin(p * PI) * 0.56
+		reach = sin(p * PI)
+	else:
+		# Ready athletic crouch bounce
+		jump_h = absf(sin((t + volleyball_hit_phase) * 4.4)) * 0.06
+		reach = 0.0
+	body_root.position.y = lerpf(body_root.position.y, jump_h, 14.0 * delta)
+	if _skeleton == null:
+		return
+	var arm_up := lerpf(-0.62, -2.05, reach)
+	var elbow := lerpf(-0.85, -0.25, reach)
+	var lean := lerpf(0.14, -0.06, reach)
+	_set_bone_rest_euler("Spine1", Vector3(lean, 0.0, 0.0))
+	_set_bone_rest_euler("LeftArm", Vector3(arm_up, -0.18, -0.18))
+	_set_bone_rest_euler("RightArm", Vector3(arm_up, 0.18, 0.18))
+	_set_bone_rest_euler("LeftForeArm", Vector3(elbow, 0.0, 0.0))
+	_set_bone_rest_euler("RightForeArm", Vector3(elbow, 0.0, 0.0))
+
+func _apply_natural_arm_swing(delta: float, moved_speed: float) -> void:
+	if _skeleton == null or work_role == "dancer" or work_role == "receptionist" or work_role == "barista" or _talk_timer > 0.0:
+		return
+	var swing_amp := clampf(moved_speed / 1.35, 0.0, 1.15)
+	if swing_amp < 0.08:
+		return
+	_gait_phase += delta * clampf(moved_speed * 5.2, 3.8, 9.5)
+	var s := sin(_gait_phase) * 0.44 * swing_amp
+	# Natural hip/shoulder counter-twist during walking so stride feels fluid and grounded!
+	_set_bone_rest_euler("Spine", Vector3(0.03 * swing_amp, -s * 0.14, 0.0))
+	_set_bone_rest_euler("Spine1", Vector3(0.02 * swing_amp, -s * 0.12, 0.0))
+	if _bone_ids.has("LeftArm"):
+		var li: int = _bone_ids["LeftArm"]
+		var base_l := _skeleton.get_bone_rest(li).basis.get_rotation_quaternion()
+		_skeleton.set_bone_pose_rotation(li, base_l * Quaternion.from_euler(Vector3(s, 0.0, -0.06)))
+	if _bone_ids.has("RightArm"):
+		var ri: int = _bone_ids["RightArm"]
+		var base_r := _skeleton.get_bone_rest(ri).basis.get_rotation_quaternion()
+		_skeleton.set_bone_pose_rotation(ri, base_r * Quaternion.from_euler(Vector3(-s, 0.0, 0.06)))
+	if _bone_ids.has("LeftForeArm"):
+		var lfi: int = _bone_ids["LeftForeArm"]
+		var base_lf := _skeleton.get_bone_rest(lfi).basis.get_rotation_quaternion()
+		var bend_l := -0.22 - maxf(0.0, -sin(_gait_phase)) * 0.34 * swing_amp
+		_skeleton.set_bone_pose_rotation(lfi, base_lf * Quaternion.from_euler(Vector3(bend_l, 0.0, 0.0)))
+	if _bone_ids.has("RightForeArm"):
+		var rfi: int = _bone_ids["RightForeArm"]
+		var base_rf := _skeleton.get_bone_rest(rfi).basis.get_rotation_quaternion()
+		var bend_r := -0.22 - maxf(0.0, sin(_gait_phase)) * 0.34 * swing_amp
+		_skeleton.set_bone_pose_rotation(rfi, base_rf * Quaternion.from_euler(Vector3(bend_r, 0.0, 0.0)))
 
 func _setup_custom_rig_bones(skel: Skeleton3D) -> void:
 	var aliases := {
@@ -660,11 +1063,24 @@ func _animate_custom_rig(delta: float, moved_speed: float) -> void:
 			_set_custom_bone("chest", 0.0, 0.0)
 
 func _animate_street_fight(delta: float) -> void:
-	_fight_phase += delta * 5.2
-	# Dynamic boxing bob, weave, and alternating left/right punch lunges!
+	var prev_sin := sin(_fight_phase)
+	_fight_phase += delta * 5.8
+	_fight_sfx_cd = maxf(0.0, _fight_sfx_cd - delta)
+	_fight_recoil = lerpf(_fight_recoil, 0.0, 8.5 * delta)
 	var punch_cycle := sin(_fight_phase)
-	var bob := absf(sin(_fight_phase * 2.0)) * 0.07
+	# Detect punch peak to trigger opponent recoil & soft close-range thud SFX
+	if absf(prev_sin) < 0.92 and absf(punch_cycle) >= 0.92:
+		if is_instance_valid(fight_opponent):
+			fight_opponent._fight_recoil = 1.0
+		var active_p := GameManager.get_active_position()
+		if _fight_sfx_cd <= 0.0 and global_position.distance_to(active_p) < 16.0:
+			GameManager.play_sfx("jump", randf_range(0.72, 0.92), -18.0)
+			_fight_sfx_cd = 0.65
+	var bob := absf(sin(_fight_phase * 2.0)) * 0.06
 	body_root.position.y = bob
+	# Slight forward/back bobbing lunge in local facing direction
+	var lunge := absf(punch_cycle) * 0.16 - _fight_recoil * 0.12
+	body_root.position.z = -lunge
 	if _skeleton == null:
 		return
 	if _use_custom_rig:
@@ -680,21 +1096,15 @@ func _animate_street_fight(delta: float) -> void:
 		_set_custom_bone("shin_l", 0.22)
 		_set_custom_bone("shin_r", 0.22)
 		return
-	if _bone_ids.has("Spine1"):
-		var twist := punch_cycle * 0.38
-		_skeleton.set_bone_pose_rotation(_bone_ids["Spine1"], Quaternion.from_euler(Vector3(0.14, twist, 0.0)))
-	if _bone_ids.has("RightArm"):
-		var r_punch := maxf(0.0, punch_cycle)
-		_skeleton.set_bone_pose_rotation(_bone_ids["RightArm"], Quaternion.from_euler(Vector3(-1.15 - r_punch * 0.45, 0.25, -0.35)))
-	if _bone_ids.has("RightForeArm"):
-		var r_ext := maxf(0.0, punch_cycle)
-		_skeleton.set_bone_pose_rotation(_bone_ids["RightForeArm"], Quaternion.from_euler(Vector3(-1.35 + r_ext * 1.15, 0.0, 0.0)))
-	if _bone_ids.has("LeftArm"):
-		var l_punch := maxf(0.0, -punch_cycle)
-		_skeleton.set_bone_pose_rotation(_bone_ids["LeftArm"], Quaternion.from_euler(Vector3(-1.15 - l_punch * 0.45, -0.25, 0.35)))
-	if _bone_ids.has("LeftForeArm"):
-		var l_ext := maxf(0.0, -punch_cycle)
-		_skeleton.set_bone_pose_rotation(_bone_ids["LeftForeArm"], Quaternion.from_euler(Vector3(-1.35 + l_ext * 1.15, 0.0, 0.0)))
+	var r_punch := maxf(0.0, punch_cycle)
+	var l_punch := maxf(0.0, -punch_cycle)
+	var twist := punch_cycle * 0.36
+	var lean_x := 0.14 - _fight_recoil * 0.22
+	_set_bone_rest_euler("Spine1", Vector3(lean_x, twist, 0.0))
+	_set_bone_rest_euler("RightArm", Vector3(-1.05 - r_punch * 0.62, 0.20, 0.22))
+	_set_bone_rest_euler("RightForeArm", Vector3(-1.38 + r_punch * 1.18, 0.0, 0.0))
+	_set_bone_rest_euler("LeftArm", Vector3(-1.05 - l_punch * 0.62, -0.20, -0.22))
+	_set_bone_rest_euler("LeftForeArm", Vector3(-1.38 + l_punch * 1.18, 0.0, 0.0))
 
 func _police_shoot_player(target_pos: Vector3) -> void:
 	GameManager.play_sfx("pistol", randf_range(0.88, 0.96), -12.0)
