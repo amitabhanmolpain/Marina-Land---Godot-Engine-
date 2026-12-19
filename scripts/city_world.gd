@@ -99,10 +99,10 @@ func _setup_environment() -> void:
 		sun_light.directional_shadow_max_distance = 240.0
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun_light.shadow_bias = 0.025
-		# Slight golden early evening (5:45 PM) — warm vibrant sunset light, still bright and super crisp!
-		sun_light.rotation_degrees = Vector3(-16.0, 42.0, 0.0)
-		sun_light.light_energy = 1.42
-		sun_light.light_color = Color(1.0, 0.80, 0.56)
+		# Iconic GTA Vice City tropical evening (6:30 PM) — warm peach-pink sunset light, still bright & crystal clear!
+		sun_light.rotation_degrees = Vector3(-11.5, 42.0, 0.0)
+		sun_light.light_energy = 1.28
+		sun_light.light_color = Color(1.0, 0.66, 0.56)
 	if world_env:
 		var env := Environment.new()
 		var sky := Sky.new()
@@ -143,39 +143,52 @@ void sky() {
 	float h = clamp(dir.y, -0.2, 1.0);
 	float t = TIME;
 
-	// Vibrant Vice City golden-hour early evening gradient (bright, warm, sunlit — NOT dark night!)
-	vec3 horizon_gold = vec3(1.00, 0.62, 0.36);
-	vec3 mid_coral = vec3(0.96, 0.44, 0.52);
-	vec3 upper_violet = vec3(0.32, 0.42, 0.78);
-	vec3 zenith_teal = vec3(0.14, 0.36, 0.68);
+	// Iconic GTA Vice City Evening Sky: mango-gold horizon -> hot flamingo pink -> orchid purple -> twilight indigo!
+	vec3 horizon_gold = vec3(1.00, 0.52, 0.24);
+	vec3 lower_pink = vec3(0.98, 0.28, 0.62);
+	vec3 mid_purple = vec3(0.56, 0.20, 0.72);
+	vec3 zenith_indigo = vec3(0.11, 0.14, 0.44);
 
-	vec3 col = mix(horizon_gold, mid_coral, smoothstep(0.0, 0.22, h));
-	col = mix(col, upper_violet, smoothstep(0.18, 0.52, h));
-	col = mix(col, zenith_teal, smoothstep(0.46, 0.96, h));
+	vec3 col = mix(horizon_gold, lower_pink, smoothstep(0.0, 0.18, h));
+	col = mix(col, mid_purple, smoothstep(0.14, 0.44, h));
+	col = mix(col, zenith_indigo, smoothstep(0.38, 0.92, h));
 
-	// Low radiant evening sun disc + soft pulsing atmospheric halo
-	vec3 sun_dir = normalize(vec3(-0.62, 0.24, -0.74));
+	// Low radiant Vice City sunset sun disc + hot-pink/gold pulsing halo
+	vec3 sun_dir = normalize(vec3(-0.62, 0.16, -0.76));
 	float sun_dot = max(dot(dir, sun_dir), 0.0);
-	float sun_pulse = 0.94 + 0.06 * sin(t * 0.65);
-	col += vec3(1.0, 0.68, 0.32) * pow(sun_dot, 8.0) * 0.52 * sun_pulse;
-	col += vec3(1.0, 0.90, 0.64) * pow(sun_dot, 120.0) * 1.45;
-	col += vec3(1.0, 0.96, 0.86) * smoothstep(0.9978, 0.9992, sun_dot) * 2.2;
+	float sun_pulse = 0.93 + 0.07 * sin(t * 0.75);
+	col += vec3(1.0, 0.42, 0.58) * pow(sun_dot, 5.0) * 0.58 * sun_pulse;
+	col += vec3(1.0, 0.68, 0.28) * pow(sun_dot, 22.0) * 0.72;
+	col += vec3(1.0, 0.92, 0.72) * smoothstep(0.9960, 0.9982, sun_dot) * 2.4;
 
-	// Animated drifting golden-lit tropical clouds
+	// Drifting vibrant pink/gold-rimmed tropical sunset clouds
 	if (dir.y > 0.02) {
 		vec2 cuv = dir.xz / (dir.y + 0.18);
-		float c1 = fbm(cuv * 0.62 + vec2(t * 0.018, t * 0.008));
-		float c2 = fbm(cuv * 1.25 - vec2(t * 0.012, -t * 0.010));
-		float clouds = smoothstep(0.44, 0.78, c1 * 0.7 + c2 * 0.35) * smoothstep(0.02, 0.24, dir.y);
-		vec3 cloud_lit = mix(vec3(0.98, 0.66, 0.58), vec3(1.0, 0.90, 0.68), pow(sun_dot, 2.0));
-		vec3 cloud_shade = vec3(0.58, 0.42, 0.62);
-		vec3 cloud_col = mix(cloud_shade, cloud_lit, smoothstep(0.35, 0.78, c2 + sun_dot * 0.35));
-		col = mix(col, cloud_col, clouds * 0.68);
+		float c1 = fbm(cuv * 0.60 + vec2(t * 0.020, t * 0.008));
+		float c2 = fbm(cuv * 1.25 - vec2(t * 0.014, -t * 0.010));
+		float clouds = smoothstep(0.42, 0.76, c1 * 0.72 + c2 * 0.34) * smoothstep(0.02, 0.22, dir.y);
+		vec3 cloud_lit = mix(vec3(1.0, 0.38, 0.68), vec3(1.0, 0.78, 0.36), pow(sun_dot, 1.8));
+		vec3 cloud_shade = vec3(0.34, 0.18, 0.52);
+		vec3 cloud_col = mix(cloud_shade, cloud_lit, smoothstep(0.34, 0.78, c2 + sun_dot * 0.42));
+		col = mix(col, cloud_col, clouds * 0.74);
 	}
 
-	// Soft warm ocean bounce below horizon
+	// Subtle twinkling early-evening stars high in the purple zenith
+	if (dir.y > 0.36) {
+		vec2 s_uv = dir.xz / (dir.y + 0.1) * 48.0;
+		vec2 s_id = floor(s_uv);
+		float st = hash21(s_id);
+		if (st > 0.986) {
+			float tw = 0.5 + 0.5 * sin(t * 2.4 + st * 90.0);
+			vec2 f = fract(s_uv) - 0.5;
+			float dot_s = smoothstep(0.18, 0.0, length(f)) * smoothstep(0.36, 0.78, dir.y);
+			col += vec3(1.0, 0.92, 0.98) * dot_s * tw * 1.35;
+		}
+	}
+
+	// Warm sunset ocean bounce below horizon
 	if (dir.y < 0.0) {
-		col = mix(horizon_gold * 0.82, vec3(0.14, 0.26, 0.42), clamp(-dir.y * 4.5, 0.0, 1.0));
+		col = mix(lower_pink * 0.68, vec3(0.12, 0.14, 0.36), clamp(-dir.y * 4.5, 0.0, 1.0));
 	}
 	COLOR = col;
 }
@@ -186,29 +199,29 @@ void sky() {
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.48
+		env.ambient_light_energy = 0.50
 		env.ambient_light_sky_contribution = 0.92
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 0.96
+		env.tonemap_exposure = 0.98
 		env.ssr_enabled = true
 		env.ssr_max_steps = 48
 		env.ssao_enabled = true
 		env.ssao_radius = 1.8
-		env.ssao_intensity = 2.3
+		env.ssao_intensity = 2.2
 		env.ssil_enabled = true
 		env.ssil_radius = 4.0
-		env.ssil_intensity = 0.72
+		env.ssil_intensity = 0.75
 		env.glow_enabled = true
-		env.glow_intensity = 0.26
-		env.glow_bloom = 0.04
-		env.glow_hdr_threshold = 1.12
+		env.glow_intensity = 0.38
+		env.glow_bloom = 0.08
+		env.glow_hdr_threshold = 1.02
 		env.adjustment_enabled = true
-		env.adjustment_contrast = 1.14
-		env.adjustment_saturation = 1.12
+		env.adjustment_contrast = 1.15
+		env.adjustment_saturation = 1.22
 		env.fog_enabled = true
-		env.fog_light_color = Color(0.96, 0.72, 0.58)
-		env.fog_density = 0.00038
+		env.fog_light_color = Color(0.95, 0.52, 0.64)
+		env.fog_density = 0.00040
 		env.fog_aerial_perspective = 0.78
 		env.fog_sky_affect = 0.16
 		world_env.environment = env
@@ -581,9 +594,12 @@ func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, acce
 	awning_mat.roughness = 0.42
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.10, 0.24, 0.34)
-	glass_mat.metallic = 0.85
-	glass_mat.roughness = 0.08
+	glass_mat.albedo_color = Color(1.0, 0.86, 0.58)
+	glass_mat.metallic = 0.18
+	glass_mat.roughness = 0.12
+	glass_mat.emission_enabled = true
+	glass_mat.emission = Color(1.0, 0.74, 0.34)
+	glass_mat.emission_energy_multiplier = 2.4
 
 	# Main hotel facade block
 	var main_m := MeshInstance3D.new()
@@ -800,12 +816,12 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 
 	# Proper Coastal House Architecture: Stone Plinth, Pitched Terracotta Roof, Framed Mullioned Windows, Portico & Open Double Wooden Doors!
 	var ext_glass_mat := StandardMaterial3D.new()
-	ext_glass_mat.albedo_color = Color(0.54, 0.72, 0.84)
-	ext_glass_mat.metallic = 0.38
-	ext_glass_mat.roughness = 0.14
+	ext_glass_mat.albedo_color = Color(1.0, 0.88, 0.62)
+	ext_glass_mat.metallic = 0.16
+	ext_glass_mat.roughness = 0.12
 	ext_glass_mat.emission_enabled = true
-	ext_glass_mat.emission = Color(1.0, 0.86, 0.62)
-	ext_glass_mat.emission_energy_multiplier = 0.42
+	ext_glass_mat.emission = Color(1.0, 0.78, 0.38)
+	ext_glass_mat.emission_energy_multiplier = 2.25
 
 	var stone_plinth_mat := StandardMaterial3D.new()
 	stone_plinth_mat.albedo_color = Color(0.76, 0.71, 0.63)
@@ -1258,9 +1274,12 @@ func _build_vice_bungalow(base_pos: Vector3) -> void:
 	roof_mat.roughness = 0.75
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.10, 0.24, 0.34)
-	glass_mat.metallic = 0.85
-	glass_mat.roughness = 0.10
+	glass_mat.albedo_color = Color(1.0, 0.86, 0.56)
+	glass_mat.metallic = 0.16
+	glass_mat.roughness = 0.12
+	glass_mat.emission_enabled = true
+	glass_mat.emission = Color(1.0, 0.72, 0.30)
+	glass_mat.emission_energy_multiplier = 2.35
 
 	# Main Bungalow House Body
 	var main_box := MeshInstance3D.new()
@@ -1631,9 +1650,12 @@ func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) ->
 	trim_mat.roughness = 0.48
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.08, 0.18, 0.28)
-	glass_mat.metallic = 0.88
-	glass_mat.roughness = 0.08
+	glass_mat.albedo_color = Color(1.0, 0.88, 0.60)
+	glass_mat.metallic = 0.18
+	glass_mat.roughness = 0.10
+	glass_mat.emission_enabled = true
+	glass_mat.emission = Color(1.0, 0.74, 0.32)
+	glass_mat.emission_energy_multiplier = 2.5
 
 	var w := 14.5
 	var d := 11.5

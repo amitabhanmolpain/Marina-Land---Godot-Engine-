@@ -31,8 +31,8 @@ var current_vehicle: CharacterBody3D = null
 var city_world: Node3D = null
 var main_scene: Node3D = null
 
-var time_of_day: float = 17.75 # Golden Early Evening (5:45 PM) — warm vibrant sunset sky, still bright!
-var time_scale: float = 0.0   # Locked to golden early evening
+var time_of_day: float = 18.5  # Iconic GTA Vice City Evening (6:30 PM) — vibrant pink/gold/purple sunset!
+var time_scale: float = 0.0   # Locked to Vice City evening
 var current_district: String = "OCEAN DRIVE — MARINA LAND"
 var interactable_spots: Array[Dictionary] = []
 var selected_starter_car: String = "super"
