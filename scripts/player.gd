@@ -205,7 +205,8 @@ func _build_camera_rig() -> void:
 
 	spring_arm = SpringArm3D.new()
 	spring_arm.spring_length = 4.6
-	spring_arm.margin = 0.25
+	spring_arm.margin = 0.30
+	spring_arm.add_excluded_object(get_rid())
 	spring_arm.position = Vector3(0.45, 0.15, 0.0)
 	cam_pivot.add_child(spring_arm)
 

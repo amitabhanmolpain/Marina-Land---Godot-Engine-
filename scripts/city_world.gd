@@ -10,6 +10,7 @@ const BLOCK_SIZE: float = CELL_SIZE - ROAD_WIDTH
 var road_coords: Array[float] = []
 var street_lamp_lights: Array[StandardMaterial3D] = []
 var palm_trees: Array[Dictionary] = []
+var _traffic_signals: Array[Dictionary] = []
 var _wind_time: float = 0.0
 var sun_light: DirectionalLight3D = null
 var world_env: WorldEnvironment = null
@@ -100,9 +101,9 @@ func _setup_environment() -> void:
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun_light.shadow_bias = 0.025
 		# Iconic GTA Vice City tropical evening (6:30 PM) — warm peach-pink sunset light, still bright & crystal clear!
-		sun_light.rotation_degrees = Vector3(-11.5, 42.0, 0.0)
-		sun_light.light_energy = 1.28
-		sun_light.light_color = Color(1.0, 0.66, 0.56)
+		sun_light.rotation_degrees = Vector3(-16.5, 42.0, 0.0)
+		sun_light.light_energy = 1.24
+		sun_light.light_color = Color(1.0, 0.68, 0.56)
 	if world_env:
 		var env := Environment.new()
 		var sky := Sky.new()
@@ -153,17 +154,17 @@ void sky() {
 	col = mix(col, mid_purple, smoothstep(0.14, 0.44, h));
 	col = mix(col, zenith_indigo, smoothstep(0.38, 0.92, h));
 
-	// Low radiant Vice City sunset sun disc + hot-pink/gold pulsing halo
+	// Low radiant Vice City sunset sun disc + hot-pink/gold pulsing halo (clamped away from 0 so pow() never emits NaN on Vulkan!)
 	vec3 sun_dir = normalize(vec3(-0.62, 0.16, -0.76));
-	float sun_dot = max(dot(dir, sun_dir), 0.0);
+	float sun_dot = max(dot(dir, sun_dir), 0.0001);
 	float sun_pulse = 0.93 + 0.07 * sin(t * 0.75);
-	col += vec3(1.0, 0.42, 0.58) * pow(sun_dot, 5.0) * 0.58 * sun_pulse;
-	col += vec3(1.0, 0.68, 0.28) * pow(sun_dot, 22.0) * 0.72;
-	col += vec3(1.0, 0.92, 0.72) * smoothstep(0.9960, 0.9982, sun_dot) * 2.4;
+	col += vec3(1.0, 0.42, 0.58) * pow(sun_dot, 5.0) * 0.56 * sun_pulse;
+	col += vec3(1.0, 0.68, 0.28) * pow(sun_dot, 22.0) * 0.68;
+	col += vec3(1.0, 0.92, 0.72) * smoothstep(0.9960, 0.9982, sun_dot) * 1.9;
 
 	// Drifting vibrant pink/gold-rimmed tropical sunset clouds
 	if (dir.y > 0.02) {
-		vec2 cuv = dir.xz / (dir.y + 0.18);
+		vec2 cuv = dir.xz / max(dir.y + 0.18, 0.18);
 		float c1 = fbm(cuv * 0.60 + vec2(t * 0.020, t * 0.008));
 		float c2 = fbm(cuv * 1.25 - vec2(t * 0.014, -t * 0.010));
 		float clouds = smoothstep(0.42, 0.76, c1 * 0.72 + c2 * 0.34) * smoothstep(0.02, 0.22, dir.y);
@@ -190,7 +191,7 @@ void sky() {
 	if (dir.y < 0.0) {
 		col = mix(lower_pink * 0.68, vec3(0.12, 0.14, 0.36), clamp(-dir.y * 4.5, 0.0, 1.0));
 	}
-	COLOR = col;
+	COLOR = clamp(col, vec3(0.0), vec3(3.5));
 }
 """
 		var s_mat := ShaderMaterial.new()
@@ -199,31 +200,29 @@ void sky() {
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.50
-		env.ambient_light_sky_contribution = 0.92
+		env.ambient_light_energy = 0.62
+		env.ambient_light_sky_contribution = 0.90
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 0.98
-		env.ssr_enabled = true
-		env.ssr_max_steps = 48
+		env.tonemap_exposure = 0.95
+		# Disable SSR & SSIL for rock-solid Intel Iris Xe Vulkan stability (prevents NaN/exploded geometry glitches!)
+		env.ssr_enabled = false
 		env.ssao_enabled = true
-		env.ssao_radius = 1.8
-		env.ssao_intensity = 2.2
-		env.ssil_enabled = true
-		env.ssil_radius = 4.0
-		env.ssil_intensity = 0.75
+		env.ssao_radius = 1.6
+		env.ssao_intensity = 1.8
+		env.ssil_enabled = false
 		env.glow_enabled = true
-		env.glow_intensity = 0.38
-		env.glow_bloom = 0.08
-		env.glow_hdr_threshold = 1.02
+		env.glow_intensity = 0.22
+		env.glow_bloom = 0.025
+		env.glow_hdr_threshold = 1.35
 		env.adjustment_enabled = true
-		env.adjustment_contrast = 1.15
-		env.adjustment_saturation = 1.22
+		env.adjustment_contrast = 1.12
+		env.adjustment_saturation = 1.16
 		env.fog_enabled = true
-		env.fog_light_color = Color(0.95, 0.52, 0.64)
-		env.fog_density = 0.00040
-		env.fog_aerial_perspective = 0.78
-		env.fog_sky_affect = 0.16
+		env.fog_light_color = Color(0.95, 0.56, 0.68)
+		env.fog_density = 0.00038
+		env.fog_aerial_perspective = 0.72
+		env.fog_sky_affect = 0.14
 		world_env.environment = env
 
 func _process(delta: float) -> void:
@@ -235,6 +234,31 @@ func _process(delta: float) -> void:
 			var ph: float = pt["phase"]
 			node.rotation.x = sin(_wind_time * 1.45 + ph) * 0.036
 			node.rotation.z = cos(_wind_time * 1.15 + ph * 1.3) * 0.030
+	# Cycle traffic lights cleanly (Green 6s -> Yellow 2s -> Red 6s, staggered per intersection!)
+	for sig in _traffic_signals:
+		var phase := fmod(_wind_time + float(sig["offset"]), 14.0)
+		var state := 0 # 0=green, 1=yellow, 2=red
+		if phase >= 6.0 and phase < 8.0:
+			state = 1
+		elif phase >= 8.0:
+			state = 2
+		var r_mat: StandardMaterial3D = sig["red_mat"]
+		var y_mat: StandardMaterial3D = sig["yellow_mat"]
+		var g_mat: StandardMaterial3D = sig["green_mat"]
+		r_mat.emission_energy_multiplier = 3.0 if state == 2 else 0.08
+		y_mat.emission_energy_multiplier = 3.0 if state == 1 else 0.08
+		g_mat.emission_energy_multiplier = 3.0 if state == 0 else 0.08
+		var light: OmniLight3D = sig["light"]
+		if is_instance_valid(light):
+			if state == 2:
+				light.light_color = Color(1.0, 0.16, 0.12)
+				light.position.y = 4.34
+			elif state == 1:
+				light.light_color = Color(1.0, 0.80, 0.12)
+				light.position.y = 3.92
+			else:
+				light.light_color = Color(0.16, 1.0, 0.34)
+				light.position.y = 3.50
 	# Dynamic ocean surf volume based on distance to the Marina Land shoreline
 	if _ocean_audio != null:
 		var p := GameManager.get_active_position()
@@ -271,7 +295,7 @@ func _build_vice_city() -> void:
 		asphalt_mat.albedo_texture = asphalt_tex
 		asphalt_mat.uv1_triplanar = true
 		asphalt_mat.uv1_scale = Vector3(0.24, 0.24, 0.24)
-		asphalt_mat.albedo_color = Color(0.36, 0.37, 0.40)
+		asphalt_mat.albedo_color = Color(0.46, 0.47, 0.50)
 	else:
 		asphalt_mat.albedo_color = Color(0.14, 0.145, 0.16)
 	if asphalt_nrm:
@@ -551,7 +575,7 @@ func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, acce
 	var base_pos := Vector3(center.x, 0.22, center.z - 2.0)
 
 	# Use real Thrixel 3D GLB Beachfront Hotel model when available!
-	var glb_hotel := GameManager.load_glb_runtime("res://assets/models/thrixel/hotel_thrixel.glb", 26.0, "max_xz", true)
+	var glb_hotel := GameManager.load_glb_runtime("res://assets/models/thrixel/hotel_thrixel.glb", 26.0, "y", true)
 	if glb_hotel != null:
 		glb_hotel.position = Vector3(base_pos.x, base_pos.y, base_pos.z)
 		body.add_child(glb_hotel)
@@ -599,7 +623,7 @@ func _build_art_deco_hotel(center: Vector3, title: String, wall_col: Color, acce
 	glass_mat.roughness = 0.12
 	glass_mat.emission_enabled = true
 	glass_mat.emission = Color(1.0, 0.74, 0.34)
-	glass_mat.emission_energy_multiplier = 2.4
+	glass_mat.emission_energy_multiplier = 1.25
 
 	# Main hotel facade block
 	var main_m := MeshInstance3D.new()
@@ -821,7 +845,7 @@ func _build_enterable_building(center: Vector3, title: String, wall_col: Color, 
 	ext_glass_mat.roughness = 0.12
 	ext_glass_mat.emission_enabled = true
 	ext_glass_mat.emission = Color(1.0, 0.78, 0.38)
-	ext_glass_mat.emission_energy_multiplier = 2.25
+	ext_glass_mat.emission_energy_multiplier = 1.15
 
 	var stone_plinth_mat := StandardMaterial3D.new()
 	stone_plinth_mat.albedo_color = Color(0.76, 0.71, 0.63)
@@ -1279,7 +1303,7 @@ func _build_vice_bungalow(base_pos: Vector3) -> void:
 	glass_mat.roughness = 0.12
 	glass_mat.emission_enabled = true
 	glass_mat.emission = Color(1.0, 0.72, 0.30)
-	glass_mat.emission_energy_multiplier = 2.35
+	glass_mat.emission_energy_multiplier = 1.22
 
 	# Main Bungalow House Body
 	var main_box := MeshInstance3D.new()
@@ -1580,14 +1604,72 @@ func _build_waterfront_coastal_edges() -> void:
 		_build_coastal_house_with_door(Vector3(north_x[idx], 0.22, -71.5), 0.0, idx + 4)
 		_build_palm_tree(Vector3(north_x[idx] + 10.5, 0.22, -62.2))
 
-	# Free Godot AssetLib #2123 (KayKit City Builder) 3D Traffic Lights on avenue corners!
+	# Free Godot AssetLib #2123 (KayKit City Builder) 3D Traffic Lights with EXACT socket-aligned cycling bulbs!
+	var tl_idx := 0
 	for rx in road_coords:
 		for rz in road_coords:
 			var tl := GameManager.load_glb_runtime("res://assets/models/godot_free/kk_trafficlight_A.glb", 4.6, "y", true)
 			if tl != null:
 				tl.position = Vector3(rx + ROAD_WIDTH * 0.5 + 0.85, 0.22, rz + ROAD_WIDTH * 0.5 + 0.85)
 				tl.rotation.y = PI
+				_attach_aligned_traffic_signal_lights(tl, float(tl_idx) * 3.5)
 				add_child(tl)
+				tl_idx += 1
+
+func _attach_aligned_traffic_signal_lights(tl: Node3D, phase_offset: float) -> void:
+	# Exact vertex-measured socket centers of kk_trafficlight_A.glb scaled to 4.6m height!
+	var r_mat := StandardMaterial3D.new()
+	r_mat.albedo_color = Color(0.98, 0.14, 0.10)
+	r_mat.emission_enabled = true
+	r_mat.emission = Color(1.0, 0.16, 0.12)
+	r_mat.emission_energy_multiplier = 0.08
+	var y_mat := StandardMaterial3D.new()
+	y_mat.albedo_color = Color(1.0, 0.80, 0.12)
+	y_mat.emission_enabled = true
+	y_mat.emission = Color(1.0, 0.82, 0.16)
+	y_mat.emission_energy_multiplier = 0.08
+	var g_mat := StandardMaterial3D.new()
+	g_mat.albedo_color = Color(0.14, 0.96, 0.34)
+	g_mat.emission_enabled = true
+	g_mat.emission = Color(0.16, 1.0, 0.36)
+	g_mat.emission_energy_multiplier = 4.6
+
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.095
+	bulb_mesh.height = 0.19
+	# Front & rear socket positions aligned flush inside the actual KayKit traffic light housings
+	var sockets := [
+		Vector3(0.32, 0.0, 0.28),
+		Vector3(-0.20, 0.0, -0.24),
+	]
+	var rows := [
+		[4.34, r_mat],
+		[3.92, y_mat],
+		[3.50, g_mat],
+	]
+	for s_xz in sockets:
+		for row in rows:
+			var bulb := MeshInstance3D.new()
+			bulb.mesh = bulb_mesh
+			bulb.position = Vector3(s_xz.x, row[0], s_xz.z)
+			bulb.material_override = row[1]
+			tl.add_child(bulb)
+
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0.45, 3.50, 0.62)
+	glow.light_color = Color(0.16, 1.0, 0.34)
+	glow.light_energy = 0.60
+	glow.omni_range = 4.2
+	glow.shadow_enabled = false
+	tl.add_child(glow)
+
+	_traffic_signals.append({
+		"red_mat": r_mat,
+		"yellow_mat": y_mat,
+		"green_mat": g_mat,
+		"light": glow,
+		"offset": phase_offset,
+	})
 
 func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) -> void:
 	var h_root := StaticBody3D.new()
@@ -1655,7 +1737,7 @@ func _build_coastal_house_with_door(pos: Vector3, yaw: float, color_idx: int) ->
 	glass_mat.roughness = 0.10
 	glass_mat.emission_enabled = true
 	glass_mat.emission = Color(1.0, 0.74, 0.32)
-	glass_mat.emission_energy_multiplier = 2.5
+	glass_mat.emission_energy_multiplier = 1.30
 
 	var w := 14.5
 	var d := 11.5
@@ -1985,7 +2067,7 @@ void fragment() {
 	NORMAL_MAP = normalize(vec3(nx * 2.3 + 0.5, nz * 2.3 + 0.5, 1.0));
 	NORMAL_MAP_DEPTH = 0.88;
 
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
+	float fresnel = pow(max(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 0.0001), 3.6);
 	float depth_t = clamp(max(v_shore_dist, 0.0) / 56.0, 0.0, 1.0);
 	vec3 water_col = mix(shallow_col, deep_col, depth_t);
 	water_col = mix(water_col, vec3(0.56, 0.78, 0.94), fresnel * 0.42);
@@ -2075,6 +2157,9 @@ void fragment() {
 		lg_west.position = Vector3(-28.0, 0.05, 174.0)
 		add_child(lg_west)
 
+	# Rich Vice City Evening Beach Elements: Wooden Boardwalk, Tiki Cabana Bars, Surfboards, Fire-Pit Lounges & Tiki Torches!
+	_build_rich_evening_beach_props()
+
 	# Two Beach Volleyball Nets on the golden sand
 	var net_mat := StandardMaterial3D.new()
 	net_mat.albedo_color = Color(0.95, 0.95, 0.96, 0.72)
@@ -2153,6 +2238,186 @@ void fragment() {
 	rmat.albedo_color = Color(0.98, 0.42, 0.58)
 	lroof.material_override = rmat
 	add_child(lroof)
+
+func _build_rich_evening_beach_props() -> void:
+	var wood_mat := StandardMaterial3D.new()
+	var bw_nrm := GameManager.load_texture_runtime("res://assets/textures/ph_sidewalk_nor.jpg")
+	wood_mat.albedo_color = Color(0.46, 0.34, 0.25)
+	if bw_nrm:
+		wood_mat.normal_enabled = true
+		wood_mat.normal_texture = bw_nrm
+		wood_mat.normal_scale = 0.65
+		wood_mat.uv1_triplanar = true
+		wood_mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	wood_mat.roughness = 0.88
+
+	var dark_wood := StandardMaterial3D.new()
+	dark_wood.albedo_color = Color(0.36, 0.24, 0.16)
+	dark_wood.roughness = 0.82
+
+	var thatch_mat := StandardMaterial3D.new()
+	thatch_mat.albedo_color = Color(0.76, 0.62, 0.36)
+	thatch_mat.roughness = 0.94
+
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color(0.42, 0.40, 0.38)
+	stone_mat.roughness = 0.92
+
+	var warm_bulb_mat := StandardMaterial3D.new()
+	warm_bulb_mat.albedo_color = Color(1.0, 0.90, 0.62)
+	warm_bulb_mat.emission_enabled = true
+	warm_bulb_mat.emission = Color(1.0, 0.72, 0.28)
+	warm_bulb_mat.emission_energy_multiplier = 2.4
+
+	var fire_mat := StandardMaterial3D.new()
+	fire_mat.albedo_color = Color(1.0, 0.56, 0.14)
+	fire_mat.emission_enabled = true
+	fire_mat.emission = Color(1.0, 0.46, 0.08)
+	fire_mat.emission_energy_multiplier = 5.5
+
+	# 1. Wooden Beach Boardwalk Walkway linking promenade (z=138) to main lifeguard tower (z=182)
+	var bwalk := MeshInstance3D.new()
+	var bwm := BoxMesh.new()
+	bwm.size = Vector3(5.2, 0.12, 46.0)
+	bwalk.mesh = bwm
+	bwalk.position = Vector3(26.0, 0.08, 162.0)
+	bwalk.material_override = wood_mat
+	add_child(bwalk)
+
+	# 2. Glowing Tiki Torches / Warm Promenade Lantern Posts along the boardwalk & sand edge!
+	for tz in [144.0, 156.0, 168.0, 180.0]:
+		for sx in [-3.1, 3.1]:
+			var tp := MeshInstance3D.new()
+			var tpm := CylinderMesh.new()
+			tpm.top_radius = 0.06
+			tpm.bottom_radius = 0.08
+			tpm.height = 2.6
+			tp.mesh = tpm
+			tp.position = Vector3(26.0 + sx, 1.32, tz)
+			tp.material_override = dark_wood
+			add_child(tp)
+			var flame := MeshInstance3D.new()
+			var fm := SphereMesh.new()
+			fm.radius = 0.11
+			flame.mesh = fm
+			flame.position = Vector3(26.0 + sx, 2.70, tz)
+			flame.material_override = warm_bulb_mat
+			add_child(flame)
+			if tz == 156.0 or tz == 180.0:
+				var tl := OmniLight3D.new()
+				tl.position = Vector3(26.0 + sx, 2.75, tz)
+				tl.light_color = Color(1.0, 0.72, 0.34)
+				tl.light_energy = 1.05
+				tl.omni_range = 8.5
+				tl.shadow_enabled = false
+				add_child(tl)
+
+	# 3. Two Vibrant Glowing Tiki Cabana / Beach Juice Bar Huts!
+	for hut_x in [-46.0, 76.0]:
+		var hpos := Vector3(hut_x, 0.05, 166.0)
+		for px in [-2.6, 2.6]:
+			for pz in [-2.0, 2.0]:
+				var post := MeshInstance3D.new()
+				var pm := CylinderMesh.new()
+				pm.top_radius = 0.11
+				pm.bottom_radius = 0.13
+				pm.height = 3.2
+				post.mesh = pm
+				post.position = hpos + Vector3(px, 1.6, pz)
+				post.material_override = dark_wood
+				add_child(post)
+		var counter := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(5.0, 1.05, 0.95)
+		counter.mesh = cm
+		counter.position = hpos + Vector3(0.0, 0.55, 1.35)
+		counter.material_override = wood_mat
+		add_child(counter)
+		var roof := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = 0.45
+		rm.bottom_radius = 4.25
+		rm.height = 1.65
+		roof.mesh = rm
+		roof.position = hpos + Vector3(0.0, 3.85, 0.0)
+		roof.material_override = thatch_mat
+		add_child(roof)
+		# Hanging glowing warm bulbs under the tiki roof
+		for bx in [-1.8, 0.0, 1.8]:
+			var bulb := MeshInstance3D.new()
+			var bsm := SphereMesh.new()
+			bsm.radius = 0.12
+			bulb.mesh = bsm
+			bulb.position = hpos + Vector3(bx, 3.02, 1.55)
+			bulb.material_override = warm_bulb_mat
+			add_child(bulb)
+		var hlight := OmniLight3D.new()
+		hlight.position = hpos + Vector3(0.0, 2.85, 1.25)
+		hlight.light_color = Color(1.0, 0.74, 0.36)
+		hlight.light_energy = 2.6
+		hlight.omni_range = 14.5
+		add_child(hlight)
+
+	# 4. Colorful Surfboards propped upright near both lifeguard towers & the west cabana!
+	var board_cols := [Color(0.98, 0.28, 0.58), Color(0.14, 0.88, 0.86), Color(1.0, 0.80, 0.16), Color(0.98, 0.48, 0.20), Color(0.42, 0.32, 0.96)]
+	var board_clusters := [Vector3(21.2, 0.05, 177.5), Vector3(-23.2, 0.05, 173.5), Vector3(-40.5, 0.05, 166.5)]
+	for ci in range(board_clusters.size()):
+		var bc: Vector3 = board_clusters[ci]
+		for bi in range(4):
+			var sb := MeshInstance3D.new()
+			var sbm := CapsuleMesh.new()
+			sbm.radius = 0.24
+			sbm.height = 2.25
+			sb.mesh = sbm
+			sb.scale = Vector3(1.0, 1.0, 0.22)
+			sb.position = bc + Vector3(float(bi) * 0.62, 1.08, 0.0)
+			sb.rotation.z = -0.08 + float(bi % 2) * 0.16
+			sb.rotation.x = -0.14
+			var bmat := StandardMaterial3D.new()
+			bmat.albedo_color = board_cols[(ci * 2 + bi) % board_cols.size()]
+			bmat.roughness = 0.22
+			bmat.clearcoat = 0.8
+			sb.material_override = bmat
+			add_child(sb)
+
+	# 5. Three Warm Glowing Beach Fire-Pit Lounge Circles on the sand!
+	var pit_centers: Array[Vector3] = [Vector3(-20.0, 0.05, 194.0), Vector3(26.0, 0.05, 204.0), Vector3(72.0, 0.05, 194.0)]
+	for pc: Vector3 in pit_centers:
+		var ring := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = 1.05
+		rm.bottom_radius = 1.15
+		rm.height = 0.36
+		ring.mesh = rm
+		ring.position = pc + Vector3(0.0, 0.18, 0.0)
+		ring.material_override = stone_mat
+		add_child(ring)
+		var embers := MeshInstance3D.new()
+		var em := SphereMesh.new()
+		em.radius = 0.52
+		embers.mesh = em
+		embers.position = pc + Vector3(0.0, 0.42, 0.0)
+		embers.scale = Vector3(1.0, 0.55, 1.0)
+		embers.material_override = fire_mat
+		add_child(embers)
+		var plight := OmniLight3D.new()
+		plight.position = pc + Vector3(0.0, 0.95, 0.0)
+		plight.light_color = Color(1.0, 0.58, 0.22)
+		plight.light_energy = 2.8
+		plight.omni_range = 12.5
+		add_child(plight)
+		for ang_i in range(4):
+			var ang := float(ang_i) * PI * 0.5 + 0.4
+			var bench_p := pc + Vector3(cos(ang) * 2.8, 0.05, sin(ang) * 2.8)
+			_build_pavement_bench(bench_p, -ang + PI * 0.5)
+
+	# 6. Extra Palm Tree Clusters framing the west & east beach wings!
+	for px_pos in [
+		Vector3(-64.0, 0.08, 162.0), Vector3(-56.0, 0.08, 186.0),
+		Vector3(92.0, 0.08, 160.0), Vector3(104.0, 0.08, 182.0),
+		Vector3(-8.0, 0.08, 162.0), Vector3(48.0, 0.08, 162.0),
+	]:
+		_build_palm_tree(px_pos)
 
 func _build_marina_surf_club(pos: Vector3) -> void:
 	# Proper 3D architectural model built around our Nano Banana Art Deco storefront facade image!
@@ -2653,6 +2918,13 @@ func _build_billboard(pos: Vector3, yaw: float) -> void:
 		bmat.emission_energy_multiplier = 0.65
 	face.material_override = bmat
 	root.add_child(face)
+	# Double-sided graphic so billboard isn't a flat black rectangle from Ocean Beach!
+	var back_face := MeshInstance3D.new()
+	back_face.mesh = qm
+	back_face.position = Vector3(0.0, 11.8, -0.30)
+	back_face.rotation.y = PI
+	back_face.material_override = bmat
+	root.add_child(back_face)
 	add_child(root)
 
 func _build_mission_start_marker() -> void:
